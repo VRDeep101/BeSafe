@@ -242,4 +242,5 @@
     init: init,
     trigger: trigger
   };
+  window.SOS = BeSafe.sos;
 })();

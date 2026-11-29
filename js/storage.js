@@ -140,6 +140,7 @@
     remove: remove,
     isPersistent: isPersistent
   };
+  window.Store = BeSafe.storage;
 
   BeSafe.util = {
     safe: safe,

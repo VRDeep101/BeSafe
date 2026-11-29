@@ -19,6 +19,7 @@ var MapView = (function () {
   var pickMarker = null;
   var userMarker = null;
   var userAccuracy = null;
+  var liveMarker = null;
   var pickHandler = null;
 
   function cityConfig() {
@@ -208,6 +209,24 @@ var MapView = (function () {
     map.setView([pos.lat, pos.lng], Math.max(map.getZoom(), 15));
   }
 
+  function addPin(pos) {
+    try {
+      if (!map || !pos || typeof pos.lat !== 'number' || typeof pos.lng !== 'number') return false;
+      if (liveMarker) map.removeLayer(liveMarker);
+      liveMarker = window.L.circleMarker([pos.lat, pos.lng], {
+        radius: 9,
+        color: '#FFFFFF',
+        weight: 3,
+        fillColor: '#0B3D91',
+        fillOpacity: 1
+      }).bindPopup('Live location').addTo(map);
+      map.setView([pos.lat, pos.lng], Math.max(map.getZoom(), 15));
+      return true;
+    } catch (e) {
+      throw new Error('The live location pin could not be added to the map.');
+    }
+  }
+
   function focusOn(lat, lng) {
     if (!map) return;
     map.setView([lat, lng], Math.max(map.getZoom(), 16));
@@ -240,6 +259,7 @@ var MapView = (function () {
     showPicked: showPicked,
     clearPicked: clearPicked,
     showUser: showUser,
+    addPin: addPin,
     focusOn: focusOn,
     refreshSize: refreshSize
   };

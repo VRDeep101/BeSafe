@@ -363,4 +363,5 @@
     displayName: displayName,
     render: render
   };
+  window.Contacts = BeSafe.contacts;
 })();
