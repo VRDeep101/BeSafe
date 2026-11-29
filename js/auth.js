@@ -42,19 +42,20 @@
 
   function renderUser(user) {
     try {
+      var signedIn = Boolean(user && !user.isAnonymous);
       var profileName = document.getElementById('profile-name');
       var signInForm = document.getElementById('auth-signin-form');
       var signUpForm = document.getElementById('auth-signup-form');
       var signOutButton = document.getElementById('btn-signout');
       var message = document.getElementById('auth-message');
-      if (profileName) profileName.textContent = user && user.email ? user.email : 'Guest';
-      if (signInForm) signInForm.hidden = Boolean(user);
-      if (signUpForm) signUpForm.hidden = Boolean(user);
-      if (signOutButton) signOutButton.hidden = !user;
+      if (profileName) profileName.textContent = signedIn && user.email ? user.email : 'Guest';
+      if (signInForm) signInForm.hidden = signedIn;
+      if (signUpForm) signUpForm.hidden = signedIn;
+      if (signOutButton) signOutButton.hidden = !signedIn;
       if (message) {
         message.textContent = !isConfigured()
           ? 'Sign-in is not configured'
-          : user ? 'Signed in. Your account contacts are stored securely.' :
+          : signedIn ? 'Signed in. Your account contacts are stored securely.' :
             'Guest access is available without signing in.';
       }
     } catch (e) {

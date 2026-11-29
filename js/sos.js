@@ -45,7 +45,7 @@
   function senderDetails() {
     try {
       var user = currentUser();
-      if (user) {
+      if (user && !user.isAnonymous) {
         return {
           fromName: user.displayName || user.email || 'BeSafe user',
           replyTo: user.email || ''
@@ -137,7 +137,7 @@
       if (!window.Share || typeof window.Share.start !== 'function') {
         throw new Error('Live sharing is unavailable.');
       }
-      return await window.Share.start(60, position || undefined, !position);
+      return await window.Share.start(60, position || undefined, !position, true);
     } catch (e) {
       var status = document.getElementById('share-status');
       if (status) status.textContent = e.message || 'Live location sharing could not start.';
@@ -176,22 +176,22 @@
         }
         return { configured: false, sent: 0, reason: reason };
       }
-      var sent = 0;
-      for (var i = 0; i < contacts.length; i++) {
-        try {
-          await mail.send(
-            contacts[i].email || '',
-            subject,
-            message,
-            sender.fromName,
-            sender.replyTo
-          );
-          sent += 1;
-        } catch (e) {
-          continue;
-        }
-      }
-      return { configured: true, sent: sent };
+      var results = await Promise.all(contacts.map(function (contact) {
+        return mail.send(
+          contact.email || '',
+          subject,
+          message,
+          sender.fromName,
+          sender.replyTo
+        ).then(function () { return true; }, function () { return false; });
+      }));
+      var sent = results.filter(Boolean).length;
+      return {
+        configured: true,
+        sent: sent,
+        failed: results.length - sent,
+        contactResults: results
+      };
     } catch (e) {
       return { configured: true, sent: 0, reason: e.message };
     }
@@ -207,6 +207,7 @@
         return;
       }
 
+      var locationPromise = getLocation();
       var contacts = await BeSafe.contacts.list();
       if (!contacts.length) {
         setStatus('Add an emergency contact first.');
@@ -216,10 +217,31 @@
       setStatus('Sending SOS...');
       vibrateOnAlert();
 
-      var position = await getLocation();
-      if (!position) await wait(500);
+      var lastPosition = BeSafe.loc && typeof BeSafe.loc.getLast === 'function'
+        ? BeSafe.loc.getLast()
+        : null;
+      var position = lastPosition && lastPosition.time &&
+        Date.now() - lastPosition.time < 120000 ? lastPosition : null;
+      var latestPosition = null;
+      var backendResult = null;
+      var legacyEmailResult = null;
+      locationPromise.then(function (freshPosition) {
+        if (!freshPosition) return;
+        latestPosition = freshPosition;
+        if (backendResult && backendResult.backend) {
+          if (BeSafe.emergency && typeof BeSafe.emergency.updateLocation === 'function') {
+            BeSafe.emergency.updateLocation(freshPosition);
+          }
+          return;
+        }
+        if (legacyEmailResult && legacyEmailResult.configured && legacyEmailResult.sent > 0) {
+          var updateMessage = buildMessage(freshPosition,
+            window.Share && typeof window.Share.getLink === 'function' ? window.Share.getLink() : '',
+            senderDetails().fromName);
+          sendEmails(contacts, 'Updated SOS location', updateMessage, senderDetails());
+        }
+      });
       var session = await startLiveShare(position);
-      if (session && session.position) position = session.position;
       var trackingLink = session && session.link
         ? session.link
         : window.Share && typeof window.Share.getLink === 'function'
@@ -228,6 +250,36 @@
       var sender = senderDetails();
       var subject = 'SOS Alert by ' + sender.fromName;
       var message = buildMessage(position, trackingLink, sender.fromName);
+      var emergency = BeSafe.emergency;
+      backendResult = emergency && typeof emergency.start === 'function'
+        ? await emergency.start({
+          position: position,
+          contacts: contacts,
+          name: sender.fromName,
+          message: message,
+          trackingLink: trackingLink
+        })
+        : { backend: false };
+      if (backendResult.duplicate) {
+        setStatus('An emergency is already active. Check the dashboard or call 112 if you need immediate help.');
+        return;
+      }
+      if (backendResult.rateLimited) {
+        setStatus('The server blocked a duplicate SOS. Check the emergency dashboard; call 112 if you need immediate help.');
+        return;
+      }
+      if (latestPosition && backendResult.backend && emergency &&
+          typeof emergency.updateLocation === 'function') {
+        emergency.updateLocation(latestPosition);
+      }
+      if (backendResult.backend) {
+        setStatus('SOS alert submitted. Follow contact responses and escalation on the emergency dashboard.');
+        return;
+      }
+      if (backendResult.uncertain) {
+        setStatus('SOS submission status could not be confirmed. Check the emergency dashboard and call 112 if you need immediate help.');
+        return;
+      }
       if (!navigator.onLine && window.Offline &&
           typeof window.Offline.queueAlert === 'function') {
         try {
@@ -244,6 +296,14 @@
         }
       } else {
         var emailResult = await sendEmails(contacts, subject, message, sender);
+        legacyEmailResult = emailResult;
+        if (emergency && typeof emergency.setLegacyEmailStatus === 'function') {
+          emergency.setLegacyEmailStatus(emailResult, contacts);
+        }
+        if (latestPosition && emailResult.configured && emailResult.sent > 0) {
+          var lateLocationMessage = buildMessage(latestPosition, trackingLink, sender.fromName);
+          await sendEmails(contacts, 'Updated SOS location', lateLocationMessage, sender);
+        }
         if (!emailResult.configured) {
           var emailStatus = /YOUR_|not set up|keys/i.test(emailResult.reason || '')
             ? 'Email is not set up yet. Add EmailJS keys in js/config.js.'

@@ -125,13 +125,14 @@ This combination is the product's current value proposition. It is not a claim t
 | Emergency helplines | Direct call links for 112 and 181. | Implemented |
 | Guest access | Allows users to continue without creating an account. | Implemented |
 | Settings and privacy controls | Exposes location permission, alert preferences, and data controls. | Implemented |
-| Email alerts | Email delivery can be enabled with valid EmailJS configuration and internet access. | Configuration-dependent |
+| Emergency email and acknowledgement | Server sends location-aware emails with one-time, expiring acknowledgement links. | Firebase Functions and SendGrid configuration required |
 | SMS alerts | Opens the device's messaging application; the user must review and send the message. | User-assisted; not silent auto-SMS |
-| Automated priority calling | Automatically call the first two priority contacts after a timeout. | Future scope; not claimed as live |
-| Automatic one-minute escalation | Detect no acknowledgement and escalate automatically after one minute. | Future scope; not claimed as live |
-| AI safe-route scoring | Recommend safer routes using verified, current risk signals. | Future scope |
+| Priority-based automated calling | Starts calls to the first two priority contacts after 60 seconds; failed calls advance to the next eligible contact. | Firebase Functions and Twilio configuration required |
+| Emergency dashboard | Live SOS, location, email, acknowledgement, call, countdown and timeline states. | Firebase Functions configuration required for server states |
+| Nearby emergency facilities | Lists nearby police, hospital, fire and ambulance facilities from OpenStreetMap. | Online lookup; listings are not independently verified |
+| Route comparison | Shows OSRM driving alternatives and ranks nearby saved hazard reports before distance. | Online lookup; routes remain unverified and accessibility data is unavailable |
 
-> **Implementation transparency:** A visible interface, a configured integration, and a production-verified service are not the same thing. Email delivery depends on valid EmailJS credentials. SMS is user-assisted through the device messaging app. Automated calling and timed escalation are roadmap items unless separately implemented and tested.
+> **Implementation transparency:** Server-backed alerts, acknowledgement and automated calls only operate after Firebase Functions, SendGrid and Twilio are configured and deployed. If that backend is unavailable, the app clearly reports that automatic escalation is not active and retains the existing configured EmailJS/SMS fallback. OpenStreetMap facility data and OSRM routes are never represented as verified or guaranteed safe.
 
 ## 🔄 How it works
 
@@ -181,7 +182,7 @@ flowchart TD
 
 ## 🧩 System design
 
-The following diagram describes the **logical product flow**. It is intentionally technology-neutral where the public implementation does not establish a specific internal service boundary.
+The following diagram describes the implemented client and cloud-service boundaries. Optional server-backed emergency delivery and escalation require the configuration described below.
 
 ```mermaid
 flowchart TB
@@ -197,11 +198,14 @@ flowchart TB
     LOC --> GEO["Browser Geolocation"]
     GEO --> SESSION["Time-Bound Location Session"]
     REPORTS --> REPORTDATA["Report Data"]
-    ALERT --> DELIVERY["Configured Alert Channels"]
-    DELIVERY --> EMAIL["EmailJS (when configured)"]
-    DELIVERY --> SMS["Device Messaging App (user sends)"]
+    ALERT --> DELIVERY["Firebase Cloud Functions"]
+    DELIVERY --> EMAIL["SendGrid alert and acknowledgement"]
+    DELIVERY --> CALLS["Twilio priority calls and status callbacks"]
+    EMAIL --> ACK["One-time acknowledgement endpoint"]
+    ACK --> CLOUD["Private emergency document / live dashboard"]
+    ROUTES["OpenStreetMap + OSRM"] --> UI
 
-    DATA --> CLOUD["Optional Firebase / Firestore Features"]
+    DATA --> CLOUD["Firebase / Firestore"]
     SESSION --> CLOUD
     REPORTDATA --> CLOUD
 ```
@@ -216,8 +220,9 @@ flowchart TB
 | Geolocation layer | Requests browser location permission and provides location context to supported features. |
 | Location-sharing session | Supports a user-selected sharing duration and manual stop control. |
 | Community reporting | Captures report category, location, and optional note. |
-| Alert integrations | Supports configured email delivery and user-assisted SMS composition. |
-| Firebase / Firestore configuration | Provides the project's configured cloud-data path where enabled. |
+| Emergency Functions | Validates and rate-limits SOS requests, sends server-side email, schedules the 60-second task, tracks Twilio calls, verifies acknowledgements, and updates the owner's private emergency record. |
+| Route assistance | Looks up OpenStreetMap facilities and OSRM driving alternatives; locally saved hazard reports influence ranking, but no safety or accessibility guarantee is made. |
+| Firebase / Firestore | Stores contacts and private emergency state. Live tracking links use high-entropy IDs; collection listing and unauthenticated writes are denied. |
 
 ## 🧰 Technology and project structure
 
@@ -231,8 +236,9 @@ The repository is a lightweight web application with browser-based frontend asse
 | Styling | CSS3 | Responsive interface and visual presentation |
 | Client-side logic | JavaScript | SOS, contacts, location, reports, and interface behaviour |
 | Cloud data | Firebase / Cloud Firestore configuration | Optional cloud-backed data workflows |
-| Email integration | EmailJS | Email alerts when valid credentials are configured |
-| Location | Browser Geolocation API | User location access, subject to permission |
+| Emergency backend | Firebase Cloud Functions (Node.js 20) | Authenticated emergency records, acknowledgements, escalation and call callbacks |
+| Email / telephony | SendGrid and Twilio | Server-side emergency emails, acceptance updates and priority calls |
+| Location and routing | Browser Geolocation, OpenStreetMap Overpass, OSRM | Nearby facility lookup and driving route alternatives |
 | Hosting | GitHub Pages | Public live demo |
 | Tests | Node.js built-in test runner | Repository validation test script |
 
@@ -245,8 +251,10 @@ BeSafe/
 ├── css/                    # Application styles
 ├── icons/                  # Application icons
 ├── js/                     # Client-side JavaScript modules
+├── functions/              # Firebase Cloud Functions backend
 ├── tests/
-│   └── validate.test.js    # Validation tests
+│   ├── validate.test.js    # Input validation tests
+│   └── route-safety.test.js # Route hazard ranking tests
 ├── index.html              # Application entry point
 ├── manifest.json           # Web app manifest
 ├── service-worker.js       # Service worker
@@ -265,7 +273,7 @@ BeSafe/
 - Git
 - Python 3 (for a simple local static server), or another local HTTP server
 - A modern browser
-- Optional: Firebase and EmailJS accounts/credentials if you want to configure those integrations
+- Optional for server-backed emergency response: Firebase, SendGrid and Twilio accounts/credentials
 
 ### 1. Clone the repository
 
@@ -294,43 +302,57 @@ http://localhost:8080
 
 ## 🔐 Configuration
 
-### EmailJS (optional)
+### Firebase Functions, SendGrid and Twilio (server-backed SOS)
 
-Email alerts require valid EmailJS credentials and an internet connection.
+The source includes a real Firebase Functions backend. It is not active on the hosted static site until deployed and configured. Guest SOS uses Firebase Anonymous Authentication; enable the Anonymous provider in Firebase Authentication. Existing guest contacts remain in local storage and are submitted only for that user's SOS.
 
-1. Create an EmailJS account.
-2. Connect an email service.
-3. Create an email template for the alert.
-4. Obtain the Service ID, Template ID, and Public Key.
-5. Copy `js/config.example.js` to `js/config.js` if the example file exists in your checkout.
-6. Replace the relevant `YOUR_` placeholders with your own EmailJS values.
-7. Test delivery with non-emergency sample data before relying on the integration.
+1. Install the Firebase CLI and select the correct Firebase project.
+2. Enable Firebase Authentication (Anonymous provider) and add the deployed web origin to Authorized domains.
+3. Configure a verified SendGrid sender and a Twilio voice-enabled number.
+4. Set server-only secrets (never put these in `js/config.js`):
 
-**Never commit private credentials, passwords, or service secrets to a public repository.** Review the configuration file and repository history before pushing changes.
+   ```sh
+   firebase functions:secrets:set SENDGRID_API_KEY
+   firebase functions:secrets:set TWILIO_ACCOUNT_SID
+   firebase functions:secrets:set TWILIO_AUTH_TOKEN
+   ```
 
-### Firebase (optional)
+5. Set the non-secret sender/caller-ID parameters when prompted during deployment, or use an ignored `functions/.env.<project-id>` file:
 
-The repository includes Firebase configuration files:
+   ```text
+   EMAIL_FROM=verified-sender@example.com
+   TWILIO_PHONE_NUMBER=+15551234567
+   APP_ORIGIN=https://your-hosted-origin.example/
+   ```
 
-- `firebase.json`
-- `firestore.indexes.json`
-- `firestore.rules`
+6. Deploy the backend and Firestore access controls:
 
-Configure your own Firebase project and verify the rules against the exact data flows you intend to deploy. Do not assume that the presence of configuration files alone means every cloud workflow is enabled in a deployed environment.
+   ```sh
+   firebase deploy --only functions,firestore:rules,firestore:indexes
+   ```
+
+Cloud Functions deployment requires a billing-enabled Firebase project and Cloud Tasks access for the 60-second escalation queue. Configure Twilio geographic permissions and follow local calling/consent requirements. The client calls Functions in `us-central1`; change `FUNCTIONS_REGION` in `js/config.js` if you deploy elsewhere.
+
+The static site still needs the public Firebase web-app configuration in `js/config.js`. Firebase web API keys are identifiers, not server secrets; restrict them to the intended web domains and Firebase APIs. The EmailJS public key is also intentionally client-side and is used only by the legacy fallback; it cannot provide secure acknowledgement or automated calls.
+
+### Legacy EmailJS fallback (optional)
+
+EmailJS can still send a basic alert when the server backend is not deployed. Those legacy messages do **not** contain secure acknowledgement links and do not trigger automated calling. Configure its public key/service/template in `js/config.js` and keep any private email-provider credentials out of the browser.
 
 ## 🔒 Privacy, safety and limitations
 
 Safety applications handle sensitive information. BeSafe should be used with a clear understanding of what the current implementation does and does not guarantee.
 
 - **Location permission:** Location-based features depend on browser/device permission and location availability.
+- **External routing lookups:** During an SOS, the browser sends coordinates to the public OpenStreetMap Overpass and OSRM services to find facilities and routes. Review their usage policies; these public services are not a production availability guarantee.
 - **User control:** Location sharing is started by the user, has a selected duration, and can be stopped manually.
-- **Limited sharing:** The product describes contact and location sharing as visible to the user and the people they add.
+- **Limited sharing:** Emergency documents are readable only by the Firebase owner UID. Live-share links are bearer links: anyone with the high-entropy link can read the current active location; stopped or expired sessions are denied.
 - **Report retention:** Community reports are designed to expire after seven days.
 - **Demo content:** Sample map pins are hypothetical demo data and should be identified as `DEMO`.
 - **SMS behaviour:** The browser opens the device messaging app; the user must press send. The app does not silently send SMS.
-- **Email behaviour:** Email alerts require valid EmailJS configuration and an internet connection.
+- **Email and call behaviour:** Secure acknowledgement and automatic calls require deployed Firebase Functions plus SendGrid/Twilio credentials. The app does not claim delivery when those services are unavailable.
 - **Network dependency:** Cloud-backed and delivery features may not work without connectivity.
-- **Route safety:** A map or route display is not a guarantee that a route is safe.
+- **Route safety:** Facility listings come from OpenStreetMap and are not independently verified. Hazard reports are local and unverified. OSRM alternatives are driving routes; route accessibility is not assessed, and no route is guaranteed safe.
 - **Emergency services:** BeSafe is not a replacement for police, ambulance, or official emergency response systems.
 
 **If you are in immediate danger in India, call 112. Women Helpline: 181.**
@@ -348,19 +370,17 @@ We distinguish shipped product behaviour from planned work so that users, review
 - Community reports with categories and location selection.
 - Emergency call links for 112 and 181.
 - Guest access and settings/privacy interface.
-- Optional EmailJS and Firebase configuration paths.
+- Secure server-backed acknowledgement, email delivery status, 60-second escalation and Twilio call status (when deployed and configured).
+- Nearby OpenStreetMap facilities and OSRM driving alternatives, explicitly labelled unverified.
+- Local EmailJS/SMS fallback when the server backend is not available.
 
 ### Planned enhancements
 
 | Priority | Enhancement | Intended value |
 |---|---|---|
-| High | Response acknowledgement | Let contacts indicate that an alert has been seen or accepted. |
-| High | Escalation workflow | Define what happens when no trusted contact responds. |
-| High | Priority-based automated calling | Attempt calls to selected priority contacts after a configured timeout, subject to provider support and consent. |
-| High | Delivery status and retries | Make alert delivery state and failures more observable. |
-| Medium | Safer-route recommendations | Explore route suggestions using reliable, current safety signals; never label a route guaranteed safe. |
+| Medium | Verified safety data | Integrate authoritative, maintained hazard and emergency-facility sources before any verified status can be shown. |
+| Medium | Walking/accessibility routing | Add a provider with pedestrian routes and route-level accessibility attributes. |
 | Medium | Responder location / ETA | Let a responding contact optionally share their progress. |
-| Medium | Nearby emergency resources | Surface nearby hospitals, police stations, and verified services. |
 | Medium | Offline-aware emergency UX | Improve graceful behaviour during weak or unavailable connectivity. |
 | Medium | Voice-activated SOS | Provide an additional accessible way to initiate an alert. |
 | Long term | Wearable integration | Support supported devices and emergency triggers. |
@@ -370,14 +390,14 @@ We distinguish shipped product behaviour from planned work so that users, review
 
 ### Why acknowledgement and escalation matter
 
-An alert being sent does not necessarily mean that someone has seen it or can respond. A future acknowledgement layer could represent states such as:
+An alert being sent does not necessarily mean that someone has seen it or can respond. The deployed backend records states such as:
 
 ```text
 CREATED → SENT → DELIVERED → ACKNOWLEDGED → ASSISTANCE IN PROGRESS
                      └────→ NO RESPONSE → ESCALATION
 ```
 
-This is a **proposed workflow**, not a claim that all of these delivery states or automatic escalation transitions are currently implemented.
+These state transitions are active only after the Firebase backend and provider credentials have been deployed. Email provider delivery status does not guarantee that a contact read the message or can respond.
 
 ## 🌍 Use cases and potential impact
 

@@ -14,9 +14,12 @@
 
   function getAuthUser() {
     try {
-      if (window.Auth && window.Auth.currentUser) return window.Auth.currentUser;
+      if (window.Auth && window.Auth.currentUser) {
+        return window.Auth.currentUser.isAnonymous ? null : window.Auth.currentUser;
+      }
       if (window.firebase && typeof window.firebase.auth === 'function') {
-        return window.firebase.auth().currentUser || null;
+        var user = window.firebase.auth().currentUser || null;
+        return user && !user.isAnonymous ? user : null;
       }
       return null;
     } catch (e) {
@@ -41,7 +44,11 @@
       return {
         name: String(contact && contact.name || '').trim().replace(/\s+/g, ' '),
         phone: String(contact && contact.phone || '').trim(),
-        email: String(contact && contact.email || '').trim().toLowerCase()
+        email: String(contact && contact.email || '').trim().toLowerCase(),
+        priority: contact && Number.isInteger(Number(contact.priority)) &&
+          Number(contact.priority) >= 1 && Number(contact.priority) <= 5
+          ? Number(contact.priority)
+          : 3
       };
     } catch (e) {
       throw new Error('Contact details could not be read.');
@@ -91,7 +98,10 @@
         id: documentSnapshot.id,
         name: data.name || '',
         phone: data.phone || '',
-        email: data.email || ''
+        email: data.email || '',
+        priority: Number.isInteger(data.priority) && data.priority >= 1 && data.priority <= 5
+          ? data.priority
+          : 3
       };
     } catch (e) {
       throw new Error('A saved account contact could not be read.');
@@ -101,11 +111,13 @@
   async function list() {
     try {
       var user = getAuthUser();
-      if (!user) return readLocal();
+      if (!user) return readLocal().sort(function (a, b) {
+        return (a.priority || 3) - (b.priority || 3);
+      });
       var snapshot = await collectionFor(user).get();
       return snapshot.docs.map(fromSnapshot).filter(function (contact) {
         return window.Validate.validateContact(contact);
-      });
+      }).sort(function (a, b) { return a.priority - b.priority; });
     } catch (e) {
       throw new Error(e.message || 'Contacts could not be loaded.');
     }
@@ -133,7 +145,8 @@
         await collectionFor(user).doc(contact.id).set({
           name: contact.name,
           phone: contact.phone,
-          email: contact.email
+          email: contact.email,
+          priority: contact.priority
         });
       } else {
         contacts.push(contact);
@@ -167,7 +180,8 @@
         await collectionFor(user).doc(id).set({
           name: contact.name,
           phone: contact.phone,
-          email: contact.email
+          email: contact.email,
+          priority: contact.priority
         });
       } else {
         writeLocal(contacts.map(function (item) {
@@ -287,8 +301,12 @@
       email.className = 'contact-meta';
       email.textContent = contact.email || 'No email address';
       info.appendChild(name);
+      var priority = document.createElement('p');
+      priority.className = 'contact-meta';
+      priority.textContent = 'Call priority ' + (contact.priority || 3);
       info.appendChild(phone);
       info.appendChild(email);
+      info.appendChild(priority);
 
       var actions = document.createElement('div');
       actions.className = 'contact-actions';
@@ -345,7 +363,8 @@
       return {
         name: document.getElementById('contact-name').value,
         phone: document.getElementById('contact-phone').value,
-        email: document.getElementById('contact-email').value
+        email: document.getElementById('contact-email').value,
+        priority: Number(document.getElementById('contact-priority').value)
       };
     } catch (e) {
       throw new Error('Contact details could not be read from the form.');
@@ -383,6 +402,7 @@
         document.getElementById('contact-name').value = contact.name;
         document.getElementById('contact-phone').value = contact.phone;
         document.getElementById('contact-email').value = contact.email || '';
+        document.getElementById('contact-priority').value = String(contact.priority || 3);
         document.getElementById('contact-form-title').textContent = 'Edit contact';
         document.getElementById('contact-save').textContent = 'Save changes';
         document.getElementById('contact-cancel').hidden = false;
@@ -437,7 +457,6 @@
       }
       await render();
     } catch (e) {
-      initialized = false;
       setStatus(e.message || 'The contacts screen could not start.');
     }
   }

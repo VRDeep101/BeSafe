@@ -38,6 +38,7 @@ window.BESAFE_CONFIG = {
   EMAILJS_PUBLIC_KEY: CONFIG.emailjs.publicKey,
   EMAILJS_SERVICE_ID: CONFIG.emailjs.serviceId,
   EMAILJS_TEMPLATE_ID: CONFIG.emailjs.templateId,
+  FUNCTIONS_REGION: 'us-central1',
   MAP_CENTER: [CONFIG.city.lat, CONFIG.city.lng],
   MAP_ZOOM: CONFIG.city.zoom,
   SHARE_UPDATE_MINUTES: CONFIG.shareUpdateMinutes,

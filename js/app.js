@@ -22,6 +22,7 @@
   var routePending = false;
   var routeRequestId = 0;
   var routeRefreshTimer = null;
+  var initialized = false;
 
   function installGlobals() {
     try {
@@ -523,10 +524,11 @@
       if (window.Auth && typeof window.Auth.onChange === 'function') {
         window.Auth.onChange(function (user) {
           try {
-            if (deleteButton) deleteButton.hidden = !user;
+            var signedIn = Boolean(user && !user.isAnonymous);
+            if (deleteButton) deleteButton.hidden = !signedIn;
             var title = document.getElementById('profile-title');
-            if (title) title.textContent = user ? 'Your account' : 'Sign in to BeSafe';
-            if (guest) guest.hidden = Boolean(user);
+            if (title) title.textContent = signedIn ? 'Your account' : 'Sign in to BeSafe';
+            if (guest) guest.hidden = signedIn;
           } catch (e) {
             BeSafe.util.notify('Profile actions could not be updated.', 'error');
           }
@@ -538,6 +540,8 @@
   }
 
   function init() {
+    if (initialized) return;
+    initialized = true;
     try {
       installGlobals();
       installReportAliases();
@@ -554,6 +558,7 @@
       }
 
       if (window.Auth && typeof window.Auth.init === 'function') window.Auth.init();
+      if (BeSafe.emergency && typeof BeSafe.emergency.init === 'function') BeSafe.emergency.init();
       if (window.Contacts && typeof window.Contacts.init === 'function') window.Contacts.init();
       if (window.Reports && typeof window.Reports.init === 'function') window.Reports.init();
       if (window.SOS && typeof window.SOS.init === 'function') window.SOS.init();

@@ -1,6 +1,6 @@
 'use strict';
 
-var CACHE_VERSION = 'besafe-v3';
+var CACHE_VERSION = 'besafe-v4';
 var TILE_CACHE = 'besafe-osm-tiles-v1';
 var MAX_TILES = 300;
 var SHELL = [
@@ -23,6 +23,8 @@ var SHELL = [
   './js/auth.js',
   './js/permissions.js',
   './js/route.js',
+  './js/route-safety.js',
+  './js/emergency.js',
   './js/offline.js',
   './js/app.js',
   './js/ui.js',
@@ -54,7 +56,8 @@ var NETWORK_ONLY_HOSTS = [
   'identitytoolkit.googleapis.com',
   'securetoken.googleapis.com',
   'emailjs.com',
-  'router.project-osrm.org'
+  'router.project-osrm.org',
+  'overpass-api.de'
 ];
 
 async function precacheAppShell() {

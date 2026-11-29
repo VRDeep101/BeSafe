@@ -115,6 +115,7 @@
               </div>
               <p id="sos-status" class="help center" role="status" aria-live="polite"></p>
               <p class="help center">Hold for 3 seconds to alert your trusted contacts.</p>
+              <p class="help center">During SOS, your GPS is sent to OpenStreetMap and OSRM for nearby facility and route lookup. Listings and routes are unverified.</p>
               <section class="helplines" aria-labelledby="helplines-title">
                 <h3 id="helplines-title" class="card-title">Helplines</h3>
                 <div class="helpline">
@@ -158,6 +159,57 @@
               </section>
             </section>
           </div>
+          <section id="emergency-dashboard" class="card emergency-dashboard" aria-labelledby="emergency-dashboard-title" hidden>
+            <div class="card-head emergency-dashboard-head">
+              <div>
+                <h2 id="emergency-dashboard-title" class="card-title">Emergency dashboard</h2>
+                <p id="emergency-sos-status" class="help">No active SOS.</p>
+              </div>
+              <span id="emergency-status-badge" class="status-badge">Inactive</span>
+            </div>
+            <div class="emergency-summary">
+              <p><span>Current location</span><strong id="emergency-location-status">Waiting for location</strong></p>
+              <p><span>Escalation countdown</span><strong id="emergency-countdown">Unavailable</strong></p>
+              <p><span>Email delivery</span><strong id="emergency-email-summary">Not sent</strong></p>
+              <p><span>Automated calls</span><strong id="emergency-call-summary">Not started</strong></p>
+            </div>
+            <p id="emergency-location-value" class="help"></p>
+            <p id="emergency-backend-notice" class="hint" role="status"></p>
+
+            <section class="emergency-section" aria-labelledby="emergency-route-title">
+              <h3 id="emergency-route-title" class="card-title">Nearby emergency assistance</h3>
+              <p class="help">OpenStreetMap listings are not independently verified. Route safety and accessibility are not guaranteed.</p>
+              <div class="field">
+                <label class="label" for="emergency-destination">Destination</label>
+                <select id="emergency-destination" class="input" disabled>
+                  <option value="">Finding nearby facilities…</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="emergency-route">Available route</label>
+                <select id="emergency-route" class="input" disabled>
+                  <option value="">Route not available</option>
+                </select>
+              </div>
+              <p id="emergency-route-status" class="help" role="status">No route selected.</p>
+              <p id="emergency-route-metrics" class="kv"></p>
+              <p id="emergency-accessibility" class="help">Accessibility information is unavailable.</p>
+              <a id="emergency-google-maps" class="btn btn--secondary" target="_blank" rel="noopener" hidden>Open navigation in Google Maps</a>
+              <ol id="emergency-turns" class="emergency-turns" aria-label="Turn-by-turn route directions"></ol>
+            </section>
+
+            <div class="emergency-response-grid">
+              <section class="emergency-section" aria-labelledby="emergency-contact-title">
+                <h3 id="emergency-contact-title" class="card-title">Trusted contact responses</h3>
+                <ul id="emergency-contact-list" class="emergency-list"><li>Waiting for SOS.</li></ul>
+              </section>
+              <section class="emergency-section" aria-labelledby="emergency-timeline-title">
+                <h3 id="emergency-timeline-title" class="card-title">Activity timeline</h3>
+                <ol id="emergency-timeline" class="emergency-list"><li>No active emergency.</li></ol>
+              </section>
+            </div>
+            <button id="emergency-resolve" class="btn btn--secondary btn--spaced" type="button" disabled>End emergency monitoring</button>
+          </section>
           <p class="disclaimer">This app does not guarantee route safety. In an emergency, call 112.</p>
         </section>
 
@@ -181,6 +233,7 @@
                 <div class="field"><label class="label" for="contact-name">Name</label><input id="contact-name" class="input" type="text" autocomplete="name" maxlength="50"><p id="err-contact-name" class="field-error" hidden></p></div>
                 <div class="field"><label class="label" for="contact-phone">Phone number</label><input id="contact-phone" class="input" type="tel" autocomplete="tel" inputmode="tel"><p id="err-contact-phone" class="field-error" hidden></p></div>
                 <div class="field"><label class="label" for="contact-email">Email</label><input id="contact-email" class="input" type="email" autocomplete="email" maxlength="100" required><p id="err-contact-email" class="field-error" hidden></p></div>
+                <div class="field"><label class="label" for="contact-priority">Call priority</label><select id="contact-priority" class="input"><option value="1">Priority 1 — Highest</option><option value="2">Priority 2</option><option value="3" selected>Priority 3</option><option value="4">Priority 4</option><option value="5">Priority 5 — Lowest</option></select></div>
                 <div class="row"><button id="contact-save" class="btn btn--primary" type="submit">Save contact</button><button id="contact-cancel" class="btn btn--secondary" type="button" hidden>Cancel</button></div>
                 <p id="contact-status" class="help" role="status" aria-live="polite"></p>
               </form>
@@ -319,6 +372,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-functions-compat.js"></script>
   <script src="./js/config.js"></script>
   <script src="./js/validate.js"></script>
   <script src="./js/storage.js"></script>
@@ -330,6 +384,8 @@
   <script src="./js/live.js"></script>
   <script src="./js/permissions.js"></script>
   <script src="./js/route.js"></script>
+  <script src="./js/route-safety.js"></script>
+  <script src="./js/emergency.js"></script>
   <script src="./js/offline.js"></script>
   <script src="./js/map.js"></script>
   <script src="./js/reports.js"></script>

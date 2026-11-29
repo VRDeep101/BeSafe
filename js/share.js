@@ -13,6 +13,7 @@
   var lastPublishedAt = 0;
   var activeSession = null;
   var pendingPublish = Promise.resolve();
+  var initialized = false;
 
   function readSession() {
     try {
@@ -167,11 +168,20 @@
   function makeSession(minutes) {
     try {
       var now = Date.now();
+      var cryptoApi = window.crypto;
+      if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+        throw new Error('Secure live-location links are not available in this browser.');
+      }
+      var random = new Uint8Array(16);
+      cryptoApi.getRandomValues(random);
+      var sessionId = Array.prototype.map.call(random, function (byte) {
+        return byte.toString(16).padStart(2, '0');
+      }).join('');
       return {
         active: true,
         startedAt: now,
         endsAt: now + minutes * 60000,
-        sessionId: now.toString(36) + Math.random().toString(36).slice(2, 10)
+        sessionId: sessionId
       };
     } catch (e) {
       throw new Error('A live tracking session could not be created.');
@@ -209,7 +219,7 @@
     }
   }
 
-  async function start(minutes, position, skipLocationLookup) {
+  async function start(minutes, position, skipLocationLookup, deferInitialPublish) {
     try {
       var duration = Number(minutes);
       if (ALLOWED_MINUTES.indexOf(duration) === -1) {
@@ -229,7 +239,10 @@
       saveSession(session);
       watchSession(session);
       showStatus('Sharing is on until ' + new Date(session.endsAt).toLocaleTimeString() + '.', session);
-      if (currentPosition) await publishPosition(session, currentPosition, true);
+      if (currentPosition) {
+        var firstPublish = publishPosition(session, currentPosition, true);
+        if (!deferInitialPublish) await firstPublish;
+      }
       updateButtons();
       return Object.assign({}, session, {
         link: makeLink(session),
@@ -308,6 +321,8 @@
   }
 
   function init() {
+    if (initialized) return;
+    initialized = true;
     try {
       var startButton = document.getElementById('btn-share-start');
       var stopButton = document.getElementById('btn-share-stop');

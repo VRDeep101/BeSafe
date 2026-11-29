@@ -35,7 +35,10 @@
     try {
       return Boolean(contact && validateName(contact.name) &&
         validatePhone(contact.phone) &&
-        validateEmail(contact.email));
+        validateEmail(contact.email) &&
+        (contact.priority === undefined ||
+          (Number.isInteger(Number(contact.priority)) &&
+            Number(contact.priority) >= 1 && Number(contact.priority) <= 5)));
     } catch (e) {
       return false;
     }

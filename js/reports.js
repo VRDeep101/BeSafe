@@ -17,6 +17,7 @@
     other: { label: 'Other', color: '#0B3D91' }
   };
   var picked = null;
+  var initialized = false;
 
   function isValidReport(r) {
     return Boolean(r && typeof r.id === 'string' && TYPES[r.type] &&
@@ -329,6 +330,8 @@
   }
 
   function init() {
+    if (initialized) return;
+    initialized = true;
     BeSafe.util.safe(function () {
       BeSafe.util.byId('report-form').addEventListener('submit', onSubmit);
       BeSafe.util.byId('report-use-loc').addEventListener('click', useMyLocation);

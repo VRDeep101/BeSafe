@@ -21,6 +21,8 @@ var MapView = (function () {
   var userAccuracy = null;
   var liveMarker = null;
   var pickHandler = null;
+  var emergencyDestinationLayer = null;
+  var emergencyRouteLayer = null;
 
   function cityConfig() {
     var cfg = typeof window.CONFIG === 'object' && window.CONFIG && window.CONFIG.city
@@ -75,6 +77,8 @@ var MapView = (function () {
       }).addTo(map);
 
       reportLayer = window.L.layerGroup().addTo(map);
+      emergencyDestinationLayer = window.L.layerGroup().addTo(map);
+      emergencyRouteLayer = window.L.layerGroup().addTo(map);
       map.on('click', onMapClick);
       return true;
     } catch (e) {
@@ -236,6 +240,64 @@ var MapView = (function () {
     });
   }
 
+  function showEmergencyDestinations(destinations, selectedId) {
+    if (!map || !emergencyDestinationLayer) return;
+    emergencyDestinationLayer.clearLayers();
+    (Array.isArray(destinations) ? destinations : []).forEach(function (destination) {
+      if (!destination || typeof destination.lat !== 'number' ||
+          typeof destination.lng !== 'number') return;
+      var selected = destination.id === selectedId;
+      var popup = document.createElement('div');
+      var title = document.createElement('strong');
+      title.textContent = destination.name || 'Emergency facility';
+      popup.appendChild(title);
+      var source = document.createElement('p');
+      source.textContent = 'OpenStreetMap listing; not independently verified.';
+      popup.appendChild(source);
+      window.L.circleMarker([destination.lat, destination.lng], {
+        radius: selected ? 9 : 7,
+        color: '#FFFFFF',
+        weight: 2,
+        fillColor: selected ? '#0B3D91' : '#C62828',
+        fillOpacity: 0.95
+      }).bindPopup(popup).addTo(emergencyDestinationLayer);
+    });
+  }
+
+  function showEmergencyRoute(route, destination) {
+    if (!map || !emergencyRouteLayer) return;
+    emergencyRouteLayer.clearLayers();
+    if (!route || !Array.isArray(route.coords) || route.coords.length < 2) return;
+    var line = window.L.polyline(route.coords, {
+      color: '#0B3D91',
+      weight: 6,
+      opacity: 0.9
+    }).addTo(emergencyRouteLayer);
+    if (destination && typeof destination.lat === 'number' &&
+        typeof destination.lng === 'number') {
+      var popup = document.createElement('div');
+      var title = document.createElement('strong');
+      title.textContent = destination.name || 'Emergency facility';
+      popup.appendChild(title);
+      var status = document.createElement('p');
+      status.textContent = 'Route is unverified. Confirm the destination before travelling.';
+      popup.appendChild(status);
+      window.L.circleMarker([destination.lat, destination.lng], {
+        radius: 9,
+        color: '#FFFFFF',
+        weight: 3,
+        fillColor: '#0B3D91',
+        fillOpacity: 1
+      }).bindPopup(popup).addTo(emergencyRouteLayer);
+    }
+    map.fitBounds(line.getBounds(), { padding: [28, 28], maxZoom: 16 });
+  }
+
+  function clearEmergencyRoute() {
+    if (emergencyRouteLayer) emergencyRouteLayer.clearLayers();
+    if (emergencyDestinationLayer) emergencyDestinationLayer.clearLayers();
+  }
+
   function refreshSize() {
     if (!map) return;
     window.setTimeout(function () {
@@ -261,6 +323,9 @@ var MapView = (function () {
     showUser: showUser,
     addPin: addPin,
     focusOn: focusOn,
+    showEmergencyDestinations: showEmergencyDestinations,
+    showEmergencyRoute: showEmergencyRoute,
+    clearEmergencyRoute: clearEmergencyRoute,
     refreshSize: refreshSize
   };
 

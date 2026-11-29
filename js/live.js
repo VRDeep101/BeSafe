@@ -73,6 +73,24 @@
     }
   }
 
+  async function ensureOwner() {
+    try {
+      if (!window.firebase || typeof window.firebase.auth !== 'function') {
+        throw new Error('Firebase Authentication SDK did not load.');
+      }
+      var auth = window.firebase.auth();
+      if (!auth.currentUser) {
+        await auth.signInAnonymously();
+      }
+      if (!auth.currentUser || !auth.currentUser.uid) {
+        throw new Error('A secure location-sharing session could not be created.');
+      }
+      return auth.currentUser.uid;
+    } catch (e) {
+      throw new Error(e.message || 'Firebase sign-in is required for private location sharing.');
+    }
+  }
+
   async function publish(sessionId, lat, lng) {
     try {
       if (!sessionId || typeof lat !== 'number' || typeof lng !== 'number' ||
@@ -81,11 +99,13 @@
       }
       var db = init();
       if (!db) throw new Error('Firebase is not configured.');
+      var ownerUid = await ensureOwner();
       await db.collection('live_sessions').doc(sessionId).set({
         lat: lat,
         lng: lng,
         updatedAt: Date.now(),
-        active: true
+        active: true,
+        ownerUid: ownerUid
       }, { merge: true });
       return true;
     } catch (e) {
@@ -98,9 +118,11 @@
       if (!sessionId) throw new Error('A session ID is required.');
       var db = init();
       if (!db) throw new Error('Firebase is not configured.');
+      var ownerUid = await ensureOwner();
       await db.collection('live_sessions').doc(sessionId).set({
         active: false,
-        updatedAt: Date.now()
+        updatedAt: Date.now(),
+        ownerUid: ownerUid
       }, { merge: true });
       return true;
     } catch (e) {
@@ -136,9 +158,13 @@
             window.BeSafe.util.notify('Live tracking could not be displayed.', 'error');
           }
         }
-      }, function () {
+      }, function (error) {
         try {
           callback(null);
+          if (error && error.code === 'permission-denied') {
+            showTrackStatus('Live tracking is off');
+            return;
+          }
           if (window.BeSafe && window.BeSafe.util) {
             window.BeSafe.util.notify('Live tracking could not be loaded from Firebase.', 'error');
           }

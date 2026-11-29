@@ -41,6 +41,18 @@ test('validates contacts and the five-contact limit', function () {
     phone: '12345',
     email: 'alex@example.com'
   }), false);
+  assert.equal(validateContact({
+    name: 'Alex Smith',
+    phone: '1234567890',
+    email: 'alex@example.com',
+    priority: 2
+  }), true);
+  assert.equal(validateContact({
+    name: 'Alex Smith',
+    phone: '1234567890',
+    email: 'alex@example.com',
+    priority: 6
+  }), false);
   assert.equal(validateContact({ name: 'Alex Smith', phone: '1234567890', email: '' }), false);
   assert.equal(canAddContact(4, 5), true);
   assert.equal(canAddContact(5, 5), false);
