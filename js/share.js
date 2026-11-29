@@ -1,69 +1,114 @@
 /*
  * BeSafe - share.js
- * Timed location sharing (15 min, 1 hour, 2 hours) with reload persistence.
+ * Timed location sharing with email updates and a live tracking link.
  */
 (function () {
   'use strict';
 
   var BeSafe = (window.BeSafe = window.BeSafe || {});
-  var KEY = 'share_session';
+  var KEY = 'sr_share';
   var LABELS = { 15: '15 minutes', 60: '1 hour', 120: '2 hours' };
-  var tickTimer = null;
+  var PUBLISH_INTERVAL_MS = 10000;
+  var timerId = null;
   var watchId = null;
   var lastPos = null;
+  var lastPublishedAt = 0;
   var sending = false;
-
-  function intervalMs() {
-    return BeSafe.util.safe(function () {
-      var min = Number(BeSafe.util.config().SHARE_UPDATE_MINUTES);
-      return (min >= 1 ? min : 10) * 60000;
-    }, 600000);
-  }
+  var liveWarning = '';
+  var pendingPublish = Promise.resolve();
 
   function getSession() {
-    return BeSafe.util.safe(function () {
-      var s = BeSafe.storage.get(KEY, null);
-      return s && typeof s.endsAt === 'number' && typeof s.startedAt === 'number' ? s : null;
-    }, null);
+    try {
+      var session = BeSafe.storage.get(KEY, null);
+      return session && typeof session.startedAt === 'number' &&
+        typeof session.endsAt === 'number' && typeof session.sessionId === 'string'
+        ? session
+        : null;
+    } catch (e) {
+      throw new Error('The saved location share could not be read.');
+    }
   }
 
   function isActive() {
-    var s = getSession();
-    return Boolean(s && s.endsAt > Date.now());
+    try {
+      var session = getSession();
+      return Boolean(session && session.endsAt > Date.now());
+    } catch (e) {
+      throw new Error('The location share status could not be checked.');
+    }
   }
 
   function selectedMinutes() {
-    return BeSafe.util.safe(function () {
-      var checked = document.querySelector('input[name="share-duration"]:checked');
-      var value = checked ? Number(checked.value) : 0;
+    try {
+      var select = document.getElementById('select-duration');
+      var value = select ? Number(select.value) : 0;
       return LABELS[value] ? value : 0;
-    }, 0);
+    } catch (e) {
+      throw new Error('The sharing duration could not be read.');
+    }
   }
 
-  function buildMessage(kind, session, pos) {
-    return BeSafe.util.safe(function () {
+  function trackingLink(session) {
+    try {
+      return window.location.origin + window.location.pathname +
+        '?track=' + encodeURIComponent(session.sessionId);
+    } catch (e) {
+      throw new Error('The live tracking link could not be created.');
+    }
+  }
+
+  function showShareStatus(session, message) {
+    try {
+      var status = document.getElementById('share-status');
+      if (!status) return;
+      if (!session) {
+        status.textContent = message || 'Location sharing is off.';
+        return;
+      }
+      var text = message ? message + ' ' : '';
+      status.textContent = text + 'Live tracking link: ' + trackingLink(session);
+    } catch (e) {
+      throw new Error('The sharing status could not be shown.');
+    }
+  }
+
+  function buildMessage(kind, session, position) {
+    try {
       var name = BeSafe.contacts.displayName();
-      var link = BeSafe.loc.mapsLink(pos);
+      var mapLink = BeSafe.loc.mapsLink(position);
       var until = BeSafe.util.formatTime(session.endsAt);
-      var where = link ? 'Current location: ' + link : 'Current location is not available.';
-      if (pos && pos.stale) where += ' (last known position)';
-      if (kind === 'start') return name + ' started sharing their location with you until ' + until + '. ' + where;
-      if (kind === 'update') return 'Location update from ' + name + '. Sharing ends at ' + until + '. ' + where;
-      if (kind === 'ended') return name + '\'s location share has ended as planned. ' + where;
-      return name + ' stopped sharing their location. ' + where;
-    }, 'Location share update from BeSafe.');
+      var where = mapLink ? 'Current location: ' + mapLink : 'Current location is not available.';
+      var liveLink = 'Live tracking link: ' + trackingLink(session);
+      if (position && position.stale) where += ' (last known position)';
+      if (kind === 'start') {
+        return name + ' started sharing their location until ' + until + '. ' +
+          where + ' ' + liveLink;
+      }
+      if (kind === 'update') {
+        return 'Location update from ' + name + '. Sharing ends at ' + until + '. ' +
+          where + ' ' + liveLink;
+      }
+      if (kind === 'ended') {
+        return name + '\'s location share has ended as planned. ' + where + ' ' + liveLink;
+      }
+      return name + ' stopped sharing their location. ' + where + ' ' + liveLink;
+    } catch (e) {
+      throw new Error('The location-sharing email could not be prepared.');
+    }
   }
 
   function subjectFor(kind) {
-    return BeSafe.util.safe(function () {
+    try {
       var name = BeSafe.contacts.displayName();
       if (kind === 'start') return name + ' is sharing their location';
       if (kind === 'update') return 'Location update from ' + name;
       return name + ' stopped sharing location';
-    }, 'BeSafe location share');
+    } catch (e) {
+      throw new Error('The location-sharing email subject could not be prepared.');
+    }
   }
 
-  async function currentPos() {
+  async function currentPosition() {
     try {
       if (lastPos && Date.now() - lastPos.time < 120000) return lastPos;
       return await BeSafe.loc.getBest(10000);
@@ -72,14 +117,75 @@
     }
   }
 
-  function updateSmsLink(pos) {
-    BeSafe.util.safe(function () {
-      var link = BeSafe.util.byId('share-sms-link');
+  function publishPosition(sessionId, position) {
+    try {
+      if (!position || typeof position.lat !== 'number' || typeof position.lng !== 'number') return;
+      if (!window.Live || typeof window.Live.publish !== 'function') {
+        BeSafe.util.notify('Live tracking is unavailable because Firebase did not load.', 'error');
+        return;
+      }
+      pendingPublish = pendingPublish.catch(function () {
+        return false;
+      }).then(function () {
+        return window.Live.publish(sessionId, position.lat, position.lng);
+      });
+      pendingPublish.catch(function () {
+        BeSafe.util.notify('Live location could not be updated. Check the Firebase configuration.', 'error');
+      });
+      return pendingPublish;
+    } catch (e) {
+      BeSafe.util.notify('Live location could not be updated.', 'error');
+    }
+  }
+
+  function onPosition(position) {
+    try {
+      lastPos = position;
       var session = getSession();
-      if (!link || !session) return;
-      var body = buildMessage('update', session, pos || lastPos || BeSafe.loc.getLast());
-      link.setAttribute('href', BeSafe.contacts.smsLink(body));
-    });
+      if (!session || session.endsAt <= Date.now()) return;
+      var now = Date.now();
+      if (now - lastPublishedAt < PUBLISH_INTERVAL_MS) return;
+      lastPublishedAt = now;
+      publishPosition(session.sessionId, position);
+    } catch (e) {
+      BeSafe.util.notify('The live location update could not be processed.', 'error');
+    }
+  }
+
+  function onWatchError(error) {
+    try {
+      var status = document.getElementById('share-status');
+      var session = getSession();
+      var message = error && error.message ? error.message : 'Location tracking could not continue.';
+      if (status) status.textContent = session
+        ? message + ' Live tracking link: ' + trackingLink(session)
+        : message;
+    } catch (e) {
+      BeSafe.util.notify('Location tracking could not continue.', 'error');
+    }
+  }
+
+  function checkLiveSetup() {
+    try {
+      if (!window.Live || !window.Live.init()) {
+        liveWarning = ' Live tracking is unavailable until Firebase is configured.';
+        return;
+      }
+      liveWarning = '';
+    } catch (e) {
+      liveWarning = ' Live tracking could not connect to Firebase.';
+    }
+  }
+
+  function stopTracking() {
+    try {
+      if (timerId) window.clearInterval(timerId);
+      timerId = null;
+      BeSafe.loc.clearWatch(watchId);
+      watchId = null;
+    } catch (e) {
+      throw new Error('Location tracking could not be stopped.');
+    }
   }
 
   async function sendUpdate(kind, sessionOverride) {
@@ -87,12 +193,12 @@
       var session = sessionOverride || getSession();
       if (!session || (sending && kind === 'update')) return;
       sending = true;
-      var pos = await currentPos();
+      var position = await currentPosition();
       var result = await BeSafe.mail.sendToContacts(BeSafe.contacts.list(), {
         fromName: BeSafe.contacts.displayName(),
         subject: subjectFor(kind),
-        message: buildMessage(kind, session, pos),
-        mapLink: BeSafe.loc.mapsLink(pos)
+        message: buildMessage(kind, session, position),
+        mapLink: BeSafe.loc.mapsLink(position)
       });
       if (kind === 'start' || kind === 'update') {
         var latest = getSession();
@@ -102,111 +208,93 @@
           BeSafe.storage.set(KEY, latest);
         }
       }
-      updateSmsLink(pos);
-      render();
       if (kind !== 'update' && result.disabled) {
-        BeSafe.util.notify(result.reason + ' Use "Send SMS" to share by text.', 'error');
+        BeSafe.util.notify(result.reason + ' The live tracking link is included in the message.', 'error');
       }
+      render();
     } catch (e) {
-      BeSafe.util.notify('The location update could not be sent.', 'error');
+      BeSafe.util.notify('The location update email could not be sent.', 'error');
     } finally {
       sending = false;
     }
   }
 
-  function onPosition(pos) {
-    lastPos = pos;
-  }
-
-  function onWatchError(err) {
-    BeSafe.util.safe(function () {
-      var el = BeSafe.util.byId('share-gps');
-      if (el) el.textContent = err.message;
-    });
-  }
-
-  function stopTimers() {
-    BeSafe.util.safe(function () {
-      if (tickTimer) window.clearInterval(tickTimer);
-      tickTimer = null;
-      BeSafe.loc.clearWatch(watchId);
-      watchId = null;
-    });
-  }
-
-  function begin() {
-    BeSafe.util.safe(function () {
-      stopTimers();
+  function startTracking(session, position) {
+    try {
+      stopTracking();
       watchId = BeSafe.loc.watch(onPosition, onWatchError);
-      tickTimer = window.setInterval(tick, 1000);
-      tick();
-    }, undefined, 'Location sharing could not resume.');
+      lastPublishedAt = Date.now();
+      publishPosition(session.sessionId, position);
+      timerId = window.setInterval(tick, 1000);
+    } catch (e) {
+      throw new Error('Live location sharing could not start.');
+    }
   }
 
-  function tick() {
-    BeSafe.util.safe(function () {
-      var s = getSession();
-      if (!s) {
-        stopTimers();
-        render();
-        return;
+  function validateStart() {
+    try {
+      var minutes = selectedMinutes();
+      if (!minutes) {
+        BeSafe.util.notify('Choose a sharing duration of 15, 60, or 120 minutes.', 'error');
+        return 0;
       }
-      if (Date.now() >= s.endsAt) {
-        stop('ended');
-        return;
+      if (BeSafe.contacts.list().length === 0) {
+        BeSafe.util.notify('Add at least one trusted contact before sharing.', 'error');
+        return 0;
       }
-      var last = s.lastSentAt || s.startedAt;
-      if (!sending && Date.now() - last >= intervalMs()) {
-        sendUpdate('update');
-      }
-      render();
-    }, undefined, 'The share timer had a problem. Stop and start sharing again.');
-  }
-
-  function validateShareStart() {
-    if (isActive()) return 0;
-    var minutes = selectedMinutes();
-    var err = BeSafe.util.byId('err-share-duration');
-    if (!minutes) {
-      err.textContent = 'Choose how long to share.';
-      err.hidden = false;
+      return minutes;
+    } catch (e) {
+      BeSafe.util.notify('The sharing settings could not be checked.', 'error');
       return 0;
     }
-    err.hidden = true;
-    if (BeSafe.contacts.list().length === 0) {
-      BeSafe.util.notify('Add at least one emergency contact before sharing.', 'error');
-      return 0;
-    }
-    return minutes;
   }
 
   async function start() {
-    var btn = BeSafe.util.byId('share-start');
+    var button = document.getElementById('btn-share-start');
     try {
-      var minutes = validateShareStart();
+      if (isActive()) return;
+      var minutes = validateStart();
       if (!minutes) return;
-      btn.disabled = true;
-      btn.textContent = 'Starting';
-      var pos;
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Starting';
+      }
+
+      var position;
       try {
-        pos = await BeSafe.loc.getBest(10000);
-      } catch (locErr) {
-        BeSafe.util.notify(locErr.message + ' Sharing did not start.', 'error');
+        position = await BeSafe.loc.getBest(10000);
+      } catch (locationError) {
+        BeSafe.util.notify(locationError.message + ' Sharing did not start.', 'error');
         return;
       }
-      lastPos = pos;
+
+      lastPos = position;
       var now = Date.now();
-      var session = { startedAt: now, endsAt: now + minutes * 60000, minutes: minutes, lastSentAt: now, lastResult: 'Sending first update' };
-      if (!BeSafe.storage.set(KEY, session)) return;
-      begin();
-      updateSmsLink(pos);
+      var session = {
+        sessionId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        startedAt: now,
+        endsAt: now + minutes * 60000,
+        minutes: minutes,
+        lastSentAt: now,
+        lastResult: 'Sending first update'
+      };
+      if (!BeSafe.storage.set(KEY, session)) {
+        BeSafe.util.notify('The location share could not be saved.', 'error');
+        return;
+      }
+
+      checkLiveSetup();
+      startTracking(session, position);
+      showShareStatus(session, 'Sharing for ' + LABELS[minutes] + '.' + liveWarning);
       BeSafe.util.notify('Sharing started for ' + LABELS[minutes] + '.', 'success');
       await sendUpdate('start', session);
     } catch (e) {
       BeSafe.util.notify('Location sharing could not start. Try again.', 'error');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Start sharing';
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Start sharing';
+      }
       render();
     }
   }
@@ -214,10 +302,21 @@
   async function stop(reason) {
     try {
       var session = getSession();
-      stopTimers();
+      stopTracking();
       BeSafe.storage.remove(KEY);
+      showShareStatus(null, 'Location sharing is off.');
       render();
       if (!session) return;
+
+      try {
+        if (window.Live && typeof window.Live.stop === 'function') {
+          await pendingPublish.catch(function () { return false; });
+          await window.Live.stop(session.sessionId);
+        }
+      } catch (e) {
+        BeSafe.util.notify('The live tracking session could not be stopped in Firebase.', 'error');
+      }
+
       var kind = reason === 'ended' ? 'ended' : 'stopped';
       BeSafe.util.notify(kind === 'ended' ? 'Location sharing ended.' : 'Location sharing stopped.', 'success');
       await sendUpdate(kind, session);
@@ -226,62 +325,81 @@
     }
   }
 
-  function onStopClick() {
-    BeSafe.util.safe(function () {
-      stop('manual');
-    }, undefined, 'Location sharing could not be stopped.');
+  function tick() {
+    try {
+      var session = getSession();
+      if (!session) {
+        stopTracking();
+        render();
+        return;
+      }
+      if (Date.now() >= session.endsAt) {
+        stop('ended');
+        return;
+      }
+      var lastSentAt = session.lastSentAt || session.startedAt;
+      var updateMinutes = Number(BeSafe.util.config().SHARE_UPDATE_MINUTES);
+      var emailInterval = (updateMinutes >= 1 ? updateMinutes : 10) * 60000;
+      if (!sending && Date.now() - lastSentAt >= emailInterval) sendUpdate('update');
+      render();
+    } catch (e) {
+      BeSafe.util.notify('The share timer had a problem. Stop and start sharing again.', 'error');
+    }
   }
 
   function render() {
-    BeSafe.util.safe(function () {
-      var s = getSession();
-      var active = Boolean(s && s.endsAt > Date.now());
-      BeSafe.util.byId('share-setup').hidden = active;
-      BeSafe.util.byId('share-active').hidden = !active;
-      var nav = document.querySelector('[data-nav="share"]');
-      if (nav) nav.classList.toggle('is-live', active);
-      if (!active) return;
-      BeSafe.util.byId('share-remaining').textContent = BeSafe.util.formatDuration(s.endsAt - Date.now());
-      BeSafe.util.byId('share-ends').textContent = BeSafe.util.formatTime(s.endsAt);
-      BeSafe.util.byId('share-last').textContent = s.lastSentAt
-        ? BeSafe.util.formatTime(s.lastSentAt) + '. ' + (s.lastResult || '')
-        : 'Not sent yet';
-    });
-  }
-
-  function onVisible() {
-    BeSafe.util.safe(function () {
-      if (document.visibilityState === 'visible' && getSession()) tick();
-    });
+    try {
+      var session = getSession();
+      var active = Boolean(session && session.endsAt > Date.now());
+      var startButton = document.getElementById('btn-share-start');
+      var stopButton = document.getElementById('btn-share-stop');
+      if (startButton) startButton.disabled = active;
+      if (stopButton) stopButton.disabled = !active;
+      if (!active) {
+        showShareStatus(null, 'Location sharing is off.');
+        return;
+      }
+      showShareStatus(session, 'Sharing is on until ' + BeSafe.util.formatTime(session.endsAt) + '.' + liveWarning);
+    } catch (e) {
+      BeSafe.util.notify('The location-sharing status could not be shown.', 'error');
+    }
   }
 
   function init() {
-    BeSafe.util.safe(function () {
-      BeSafe.util.byId('share-interval-note').textContent =
-        'Your contacts get an email when sharing starts, every ' +
-        Math.round(intervalMs() / 60000) + ' minutes while this app is open, and when it stops.';
-      BeSafe.util.byId('share-start').addEventListener('click', start);
-      BeSafe.util.byId('share-stop').addEventListener('click', onStopClick);
-      document.addEventListener('visibilitychange', onVisible);
+    try {
+      var startButton = document.getElementById('btn-share-start');
+      var stopButton = document.getElementById('btn-share-stop');
+      if (startButton) startButton.addEventListener('click', start);
+      if (stopButton) stopButton.addEventListener('click', function () { stop('manual'); });
 
-      var s = getSession();
-      if (s && s.endsAt > Date.now()) {
-        begin();
-        updateSmsLink(BeSafe.loc.getLast());
-        BeSafe.util.notify('Location sharing resumed. Ends at ' + BeSafe.util.formatTime(s.endsAt) + '.', 'info');
-      } else if (s) {
-        BeSafe.storage.remove(KEY);
-        BeSafe.util.notify('Your last location share ended at ' + BeSafe.util.formatTime(s.endsAt) + '.', 'info');
-        sendUpdate('ended', s);
+      var session = getSession();
+      if (session && session.endsAt > Date.now()) {
+        checkLiveSetup();
+        lastPos = BeSafe.loc.getLast();
+        startTracking(session, lastPos);
+        showShareStatus(session, 'Sharing is on until ' + BeSafe.util.formatTime(session.endsAt) + '.' + liveWarning);
+        tick();
+      } else if (session) {
+        stop('ended');
       }
       render();
-    }, undefined, 'The share screen could not start.');
+    } catch (e) {
+      BeSafe.util.notify('The location-sharing controls could not start.', 'error');
+    }
   }
 
-  BeSafe.share = {
+  var api = {
     init: init,
     start: start,
     stop: stop,
     isActive: isActive
   };
+  window.Share = api;
+  BeSafe.share = api;
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

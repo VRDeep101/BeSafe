@@ -12,8 +12,8 @@
   --zone-footpath: #6D4C41;
   --zone-other: #5F6B7A;
 
-  --bg: #FFFFFF;
-  --surface: #F5F7FA;
+  --bg: #F5F7FA;
+  --card: #FFFFFF;
   --text: #1A1A1A;
   --text-2: #5F6B7A;
   --border: #E3E8EF;
@@ -118,7 +118,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--s2);
-  background: var(--bg);
+  background: var(--card);
   border-bottom: 1px solid var(--border);
 }
 
@@ -150,7 +150,7 @@ textarea {
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
-  background: var(--surface);
+  background: var(--bg);
   border: 1px solid var(--border-input);
   border-radius: var(--radius);
 }
@@ -179,24 +179,20 @@ textarea {
 main {
   flex: 1 0 auto;
   padding: var(--s2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
 }
 
 main:focus {
   outline: none;
 }
 
-.layout {
+.top-grid,
+.cards-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: var(--s3);
-}
-
-.map-column,
-.cards-column {
-  display: flex;
-  flex-direction: column;
   gap: var(--s2);
-  min-width: 0;
 }
 
 /* ---------- Status bar ---------- */
@@ -235,10 +231,11 @@ main:focus {
 
 .card {
   padding: var(--s2);
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+  min-width: 0;
 }
 
 .card-head {
@@ -286,7 +283,7 @@ main:focus {
   letter-spacing: 0.04em;
   line-height: 20px;
   color: var(--text);
-  background: var(--bg);
+  background: var(--card);
   border: 1px solid var(--text-2);
   border-radius: 4px;
   vertical-align: middle;
@@ -327,7 +324,7 @@ main:focus {
 }
 
 .btn--secondary {
-  background: var(--bg);
+  background: var(--card);
   color: var(--primary);
   border-color: var(--primary);
 }
@@ -378,23 +375,21 @@ main:focus {
   background: var(--border);
 }
 
-/* ---------- Map & Overlaid SOS ---------- */
+/* ---------- Map & Legend ---------- */
 
-.map-section {
+.map-card {
   display: flex;
   flex-direction: column;
   gap: var(--s1);
 }
 
 .map-box {
-  position: relative;
   width: 100%;
 }
 
 .map {
   width: 100%;
-  height: 60vh;
-  min-height: 360px;
+  height: 360px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
@@ -411,7 +406,7 @@ main:focus {
   padding: var(--s4) var(--s2);
   font-size: 15px;
   text-align: center;
-  background: var(--surface);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
@@ -461,7 +456,17 @@ main:focus {
   padding-bottom: 0;
 }
 
-/* ---------- SOS Button ---------- */
+/* ---------- SOS Cards & Button ---------- */
+
+.sos-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.sos-card .card-title {
+  text-align: center;
+}
 
 .sos-wrap {
   display: flex;
@@ -471,8 +476,8 @@ main:focus {
 
 .sos-btn {
   position: relative;
-  width: 160px;
-  height: 160px;
+  width: 140px;
+  height: 140px;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -482,7 +487,7 @@ main:focus {
   color: #FFFFFF;
   border: none;
   border-radius: 50%;
-  box-shadow: var(--shadow);
+  box-shadow: 0 0 0 6px rgba(198, 40, 40, 0.15), 0 8px 24px rgba(198, 40, 40, 0.25);
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -490,14 +495,6 @@ main:focus {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   transition: background-color 150ms ease;
-}
-
-.sos-btn--overlay {
-  position: absolute;
-  left: 50%;
-  bottom: var(--s2);
-  transform: translateX(-50%);
-  z-index: 500;
 }
 
 .sos-btn:focus-visible {
@@ -534,7 +531,7 @@ main:focus {
 }
 
 .sos-label {
-  font-size: 36px;
+  font-size: 32px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.04em;
@@ -542,7 +539,7 @@ main:focus {
 
 .sos-sub {
   margin-top: var(--s1);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -570,7 +567,7 @@ main:focus {
   min-height: 48px;
   padding: var(--s1) 12px;
   font-size: 16px;
-  background: var(--bg);
+  background: var(--card);
   border: 1px solid var(--border-input);
   border-radius: var(--radius);
 }
@@ -682,7 +679,7 @@ select.input {
 .app-footer {
   margin-top: var(--s3);
   border-top: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--card);
 }
 
 .disclaimer {
@@ -693,17 +690,34 @@ select.input {
   color: var(--text);
 }
 
-/* ---------- Desktop two-column layout (> 900px) ---------- */
+/* ---------- Desktop layout (> 900px) ---------- */
 
 @media (min-width: 901px) {
-  .layout {
-    grid-template-columns: 1.15fr 1fr;
+  .top-grid {
+    grid-template-columns: 1.4fr 1fr;
+    align-items: stretch;
+  }
+
+  .cards-grid {
+    grid-template-columns: 1fr 1fr;
     align-items: start;
   }
 
-  .map-column {
-    position: sticky;
-    top: calc(var(--header-h) + var(--s2));
+  .map {
+    height: 480px;
+  }
+
+  .sos-btn {
+    width: 160px;
+    height: 160px;
+  }
+
+  .sos-label {
+    font-size: 36px;
+  }
+
+  .sos-sub {
+    font-size: 16px;
   }
 }
 

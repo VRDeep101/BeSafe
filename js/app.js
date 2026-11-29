@@ -26,9 +26,12 @@
     el.hidden = false;
   }
 
-  function handleSosComplete() {
+  function handleSosComplete(resetUi) {
     // TODO: Collect geolocation, send EmailJS alerts, open SMS link, and log SOS event via Firebase.
-    showStatus('SOS hold completed. Alert delivery will be wired in the next step.', 'info');
+    showStatus('Sending SOS alert. Alert delivery will be wired in the next step.', 'info');
+    if (typeof resetUi === 'function') {
+      window.setTimeout(resetUi, 1500);
+    }
   }
 
   function createHoldUI(btn) {
@@ -56,11 +59,13 @@
 
     var ui = createHoldUI(btn);
     var holding = false;
+    var sending = false;
     var holdStart = 0;
     var frameId = 0;
 
     function resetHold() {
       holding = false;
+      sending = false;
       btn.classList.remove('is-holding');
       ui.setProgress(0);
       ui.setLabel('Hold 3 sec');
@@ -77,15 +82,18 @@
       var fraction = (now - holdStart) / HOLD_MS;
       ui.setProgress(fraction);
       if (fraction >= 1) {
-        resetHold();
-        onComplete();
+        holding = false;
+        sending = true;
+        btn.classList.remove('is-holding');
+        ui.setLabel('Sending...');
+        onComplete(resetHold);
         return;
       }
       frameId = window.requestAnimationFrame(step);
     }
 
     function beginHold(event) {
-      if (holding) return;
+      if (holding || sending) return;
       if (event && event.type === 'pointerdown') {
         if (event.button !== undefined && event.button !== 0) return;
         event.preventDefault();
@@ -223,6 +231,7 @@
     if (typeof MapView !== 'undefined' && typeof MapView.init === 'function') {
       if (MapView.init(city)) {
         MapView.renderReports(reports);
+        MapView.refreshSize();
       }
     }
 
