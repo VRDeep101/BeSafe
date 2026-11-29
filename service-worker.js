@@ -1,6 +1,6 @@
 'use strict';
 
-var CACHE_VERSION = 'besafe-v2';
+var CACHE_VERSION = 'besafe-v3';
 var TILE_CACHE = 'besafe-osm-tiles-v1';
 var MAX_TILES = 300;
 var SHELL = [
@@ -25,6 +25,7 @@ var SHELL = [
   './js/route.js',
   './js/offline.js',
   './js/app.js',
+  './js/ui.js',
   './service-worker.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -39,7 +40,7 @@ var OPTIONAL = [
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js',
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap'
+  'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap'
 ];
 var CDN_HOSTS = [
   'unpkg.com',
