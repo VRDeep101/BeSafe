@@ -1,14 +1,16 @@
 /*
  * BeSafe - auth.js
- * Optional Firebase email and password authentication.
+ * Firebase email and password authentication with guest access.
  */
 (function () {
   'use strict';
 
   var auth = null;
   var initialized = false;
-  var listenersBound = false;
-  var BeSafe = (window.BeSafe = window.BeSafe || {});
+  var listenerBound = false;
+  var buttonHandlersBound = false;
+  var currentUser = null;
+  var listeners = [];
 
   function isPlaceholder(value) {
     try {
@@ -25,7 +27,7 @@
         !isPlaceholder(config.authDomain) && !isPlaceholder(config.projectId) &&
         !isPlaceholder(config.appId));
     } catch (e) {
-      throw new Error('Firebase sign-in configuration could not be checked.');
+      return false;
     }
   }
 
@@ -40,75 +42,107 @@
 
   function renderUser(user) {
     try {
-      var name = document.getElementById('profile-name');
-      var form = document.getElementById('auth-form');
+      var profileName = document.getElementById('profile-name');
+      var signInForm = document.getElementById('auth-signin-form');
+      var signUpForm = document.getElementById('auth-signup-form');
       var signOutButton = document.getElementById('btn-signout');
       var message = document.getElementById('auth-message');
-      if (name) name.textContent = user && user.email ? user.email : 'Guest';
-      if (form) form.hidden = Boolean(user);
+      if (profileName) profileName.textContent = user && user.email ? user.email : 'Guest';
+      if (signInForm) signInForm.hidden = Boolean(user);
+      if (signUpForm) signUpForm.hidden = Boolean(user);
       if (signOutButton) signOutButton.hidden = !user;
-      if (message && isConfigured()) {
-        message.textContent = user ? 'Signed in.' : 'Guest access is available without signing in.';
+      if (message) {
+        message.textContent = !isConfigured()
+          ? 'Sign-in is not configured'
+          : user ? 'Signed in. Your account contacts are stored securely.' :
+            'Guest access is available without signing in.';
       }
     } catch (e) {
-      throw new Error('The profile could not be updated.');
+      setStatus('The profile could not be updated.');
     }
   }
 
-  function errorMessage(error, action) {
+  function notifyListeners(user) {
+    try {
+      currentUser = user || null;
+      renderUser(currentUser);
+      listeners.slice().forEach(function (callback) {
+        try {
+          callback(currentUser);
+        } catch (e) {
+          setStatus('A sign-in update could not be applied.');
+        }
+      });
+    } catch (e) {
+      setStatus('The sign-in status could not be updated.');
+    }
+  }
+
+  function firebaseError(error, action) {
     try {
       var code = error && error.code;
-      if (code === 'auth/invalid-email') return 'Enter a valid email address.';
-      if (code === 'auth/weak-password') return 'Password should be at least 6 characters.';
-      if (code === 'auth/email-already-in-use') return 'Email already in use.';
-      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' ||
-          code === 'auth/user-not-found') return 'Email or password is incorrect.';
-      if (code === 'auth/network-request-failed') return 'Sign-in could not connect. Check your internet connection.';
-      if (error && typeof error.message === 'string' && error.message) return error.message;
-      return action + ' could not be completed. Check the email and password, then try again.';
-    } catch (e) {
-      return 'Sign-in could not be completed.';
-    }
-  }
-
-  function credentials(email, password) {
-    try {
-      return {
-        email: String(email || document.getElementById('auth-email').value || '').trim(),
-        password: String(password || document.getElementById('auth-password').value || '')
+      var messages = {
+        'auth/invalid-email': 'Enter a valid email address.',
+        'auth/weak-password': 'Password should be at least 6 characters.',
+        'auth/email-already-in-use': 'Email already in use.',
+        'auth/invalid-credential': 'Email or password is incorrect.',
+        'auth/wrong-password': 'Wrong password.',
+        'auth/user-not-found': 'No account was found for this email.',
+        'auth/network-request-failed': 'Check your internet connection and try again.',
+        'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.'
       };
+      if (messages[code]) return messages[code];
+      if (error && typeof error.message === 'string' && error.message) return error.message;
+      return action + ' could not be completed. Check your details and try again.';
     } catch (e) {
-      throw new Error('Enter your email and password.');
+      return action + ' could not be completed.';
     }
   }
 
-  function validatedCredentials(email, password) {
+  function validateCredentials(email, password) {
     try {
-      var values = credentials(email, password);
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(values.email)) {
+      var cleanEmail = String(email || '').trim();
+      var cleanPassword = String(password || '');
+      if (!window.Validate || !window.Validate.validateEmail(cleanEmail)) {
         throw new Error('Enter a valid email address.');
       }
-      if (values.password.length < 6) {
+      if (cleanPassword.length < 6) {
         throw new Error('Password should be at least 6 characters.');
       }
-      return values;
+      return { email: cleanEmail, password: cleanPassword };
     } catch (e) {
-      throw e;
+      throw new Error(e.message || 'Enter a valid email address and password.');
+    }
+  }
+
+  function readCredentials(prefix) {
+    try {
+      var email = document.getElementById(prefix + '-email');
+      var password = document.getElementById(prefix + '-password');
+      if (!email || !password) throw new Error('Enter your email and password.');
+      return validateCredentials(email.value, password.value);
+    } catch (e) {
+      throw new Error(e.message || 'Enter your email and password.');
     }
   }
 
   async function signIn(email, password) {
     try {
-      if (!auth && !init()) throw new Error('Sign-in is not configured.');
-      var values = validatedCredentials(email, password);
-      setStatus('');
-      return await window.firebase.auth().signInWithEmailAndPassword(values.email, values.password);
+      if (!init()) throw new Error('Sign-in is not configured');
+      var values;
+      if (typeof email === 'string' || typeof password === 'string') {
+        values = validateCredentials(email, password);
+      } else {
+        values = readCredentials('auth-signin');
+      }
+      setStatus('Signing in...');
+      var result = await auth.signInWithEmailAndPassword(values.email, values.password);
+      setStatus('Signed in.');
+      return result;
     } catch (e) {
-      var message = e.message === 'Sign-in is not configured.' ||
-        e.message === 'Enter a valid email address.' ||
-        e.message === 'Password should be at least 6 characters.'
+      var message = e.message === 'Sign-in is not configured'
         ? e.message
-        : errorMessage(e, 'Sign-in');
+        : firebaseError(e, 'Sign-in');
       setStatus(message);
       throw new Error(message);
     }
@@ -116,16 +150,21 @@
 
   async function signUp(email, password) {
     try {
-      if (!auth && !init()) throw new Error('Sign-in is not configured.');
-      var values = validatedCredentials(email, password);
-      setStatus('');
-      return await window.firebase.auth().createUserWithEmailAndPassword(values.email, values.password);
+      if (!init()) throw new Error('Sign-in is not configured');
+      var values;
+      if (typeof email === 'string' || typeof password === 'string') {
+        values = validateCredentials(email, password);
+      } else {
+        values = readCredentials('auth-signup');
+      }
+      setStatus('Creating your account...');
+      var result = await auth.createUserWithEmailAndPassword(values.email, values.password);
+      setStatus('Account created.');
+      return result;
     } catch (e) {
-      var message = e.message === 'Sign-in is not configured.' ||
-        e.message === 'Enter a valid email address.' ||
-        e.message === 'Password should be at least 6 characters.'
+      var message = e.message === 'Sign-in is not configured'
         ? e.message
-        : errorMessage(e, 'Account creation');
+        : firebaseError(e, 'Account creation');
       setStatus(message);
       throw new Error(message);
     }
@@ -133,13 +172,14 @@
 
   async function signOut() {
     try {
-      if (!auth && !init()) throw new Error('Sign-in is not configured.');
-      await window.firebase.auth().signOut();
+      if (!auth && !init()) throw new Error('Sign-in is not configured');
+      if (!auth) throw new Error('Sign-in is not configured');
+      await auth.signOut();
       setStatus('You are signed out. Guest access remains available.');
     } catch (e) {
-      var message = e.message === 'Sign-in is not configured.'
+      var message = e.message === 'Sign-in is not configured'
         ? e.message
-        : 'Sign-out could not be completed. Try again.';
+        : firebaseError(e, 'Sign-out');
       setStatus(message);
       throw new Error(message);
     }
@@ -147,52 +187,47 @@
 
   function onChange(callback) {
     try {
-      if (typeof callback !== 'function') throw new Error('A sign-in change callback is required.');
-      if (!auth) {
-        renderUser(null);
-        callback(null);
-        return function () {};
+      if (typeof callback !== 'function') {
+        throw new Error('A sign-in change callback is required.');
       }
-      return auth.onAuthStateChanged(function (user) {
+      listeners.push(callback);
+      callback(currentUser);
+      return function () {
         try {
-          renderUser(user);
-          callback(user || null);
+          listeners = listeners.filter(function (listener) { return listener !== callback; });
         } catch (e) {
-          setStatus('The sign-in status could not be updated.');
+          throw new Error('The sign-in listener could not be removed.');
         }
-      }, function () {
-        renderUser(null);
-        setStatus('The sign-in status could not be loaded.');
-      });
+      };
     } catch (e) {
       throw new Error('Sign-in status updates could not be started.');
     }
   }
 
-  function bindButtons() {
+  function bindForms() {
     try {
-      if (listenersBound) return;
-      var signUpButton = document.getElementById('btn-signup');
+      if (buttonHandlersBound) return;
+      var signInForm = document.getElementById('auth-signin-form');
+      var signUpForm = document.getElementById('auth-signup-form');
       var signOutButton = document.getElementById('btn-signout');
-      var form = document.getElementById('auth-form');
-      if (form) {
-        form.addEventListener('submit', function (event) {
+      if (signInForm) {
+        signInForm.addEventListener('submit', function (event) {
           event.preventDefault();
           signIn().catch(function () {});
         });
-      } else {
-        var signInButton = document.getElementById('btn-signin');
-        if (signInButton) signInButton.addEventListener('click', function () {
-          signIn().catch(function () {});
+      }
+      if (signUpForm) {
+        signUpForm.addEventListener('submit', function (event) {
+          event.preventDefault();
+          signUp().catch(function () {});
         });
       }
-      if (signUpButton) signUpButton.addEventListener('click', function () {
-        signUp().catch(function () {});
-      });
-      if (signOutButton) signOutButton.addEventListener('click', function () {
-        signOut().catch(function () {});
-      });
-      listenersBound = true;
+      if (signOutButton) {
+        signOutButton.addEventListener('click', function () {
+          signOut().catch(function () {});
+        });
+      }
+      buttonHandlersBound = true;
     } catch (e) {
       throw new Error('Sign-in controls could not be connected.');
     }
@@ -200,12 +235,10 @@
 
   function init() {
     try {
-      bindButtons();
+      bindForms();
       if (initialized) return true;
       if (!isConfigured()) {
-        var message = document.getElementById('auth-message');
-        if (message) message.textContent = 'Sign-in is not configured';
-        renderUser(null);
+        notifyListeners(null);
         setStatus('Sign-in is not configured');
         return false;
       }
@@ -217,9 +250,18 @@
         : window.firebase.initializeApp(window.CONFIG.firebase);
       auth = app.auth();
       initialized = true;
-      onChange(function () {});
+      if (!listenerBound) {
+        listenerBound = true;
+        auth.onAuthStateChanged(function (user) {
+          notifyListeners(user || null);
+        }, function () {
+          setStatus('Sign-in status could not be loaded.');
+        });
+      }
       return true;
     } catch (e) {
+      initialized = false;
+      renderUser(null);
       setStatus('Sign-in could not start. Check the Firebase configuration and SDK.');
       return false;
     }
@@ -233,4 +275,14 @@
     onChange: onChange,
     isConfigured: isConfigured
   };
+  Object.defineProperty(window.Auth, 'currentUser', {
+    enumerable: true,
+    get: function () {
+      try {
+        return auth && auth.currentUser ? auth.currentUser : currentUser;
+      } catch (e) {
+        return null;
+      }
+    }
+  });
 })();

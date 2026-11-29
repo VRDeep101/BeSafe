@@ -1,12 +1,14 @@
 /*
  * BeSafe - sos.js
- * Three-second SOS hold with email and SMS alerts.
+ * Three-second hold, live-link sharing, email alerts, and SMS handoff.
  */
 (function () {
   'use strict';
 
   var BeSafe = (window.BeSafe = window.BeSafe || {});
   var HOLD_MS = 3000;
+  var COOLDOWN_MS = 30000;
+  var COOLDOWN_KEY = 'sr_last_sos';
   var CIRCUMFERENCE = 2 * Math.PI * 74;
   var sending = false;
   var initialized = false;
@@ -22,119 +24,219 @@
 
   function setProgress(ring, fraction) {
     try {
-      var value = Math.min(1, Math.max(0, fraction));
-      ring.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - value));
+      ring.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, fraction))));
     } catch (e) {
-      setStatus('SOS hold could not start. Call 112 if you need help now.');
+      setStatus('The SOS hold could not start.');
     }
   }
 
-  function setLabel(label, text) {
+  function currentUser() {
     try {
-      label.textContent = text;
-    } catch (e) {
-      setStatus('SOS button status could not be updated.');
-    }
-  }
-
-  function resetButton(button, ring, label) {
-    try {
-      sending = false;
-      button.disabled = false;
-      button.removeAttribute('aria-busy');
-      button.classList.remove('is-holding');
-      setProgress(ring, 0);
-      setLabel(label, 'Hold 3 sec');
-    } catch (e) {
-      setStatus('SOS button could not be reset.');
-    }
-  }
-
-  function buildMessage(position) {
-    try {
-      var name = BeSafe.contacts.displayName();
-      if (!position) {
-        return 'SOS from ' + name + '. I need help. My location could not be found. Please call me now.';
+      if (window.Auth && window.Auth.currentUser) return window.Auth.currentUser;
+      if (window.firebase && typeof window.firebase.auth === 'function') {
+        return window.firebase.auth().currentUser || null;
       }
-      var link = BeSafe.loc.mapsLink(position);
-      var detail = ' (' + (position.stale ? 'last known position, ' : '') +
-        (position.accuracy ? 'within ' + position.accuracy + ' m, ' : '') +
-        BeSafe.util.formatTime(position.time) + ')';
-      return 'SOS from ' + name + '. I need help. My location: ' + link + detail + '. Please call me now.';
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function senderDetails() {
+    try {
+      var user = currentUser();
+      if (user) {
+        return {
+          fromName: user.displayName || user.email || 'BeSafe user',
+          replyTo: user.email || ''
+        };
+      }
+      var input = document.getElementById('user-name');
+      var name = input ? String(input.value || '').trim() : '';
+      if (!name && BeSafe.contacts && typeof BeSafe.contacts.getUserName === 'function') {
+        name = BeSafe.contacts.getUserName();
+      }
+      return { fromName: name || 'BeSafe user', replyTo: '' };
+    } catch (e) {
+      return { fromName: 'BeSafe user', replyTo: '' };
+    }
+  }
+
+  function buildMessage(position, trackingLink, fromName) {
+    try {
+      var sender = fromName || senderDetails().fromName;
+      var lines = ['SOS alert from ' + sender + '. I need help.'];
+      if (position) {
+        var mapLink = BeSafe.loc.mapsLink(position);
+        if (mapLink) lines.push('My location: ' + mapLink);
+      } else {
+        lines.push('My location could not be found.');
+      }
+      if (trackingLink) lines.push('Live tracking: ' + trackingLink);
+      lines.push('Time: ' + new Date().toLocaleString());
+      return lines.join('\n');
     } catch (e) {
       throw new Error('The SOS message could not be prepared.');
     }
   }
 
-  async function fetchSosLocation() {
+  function buildSmsLink(contacts, message, userAgent) {
     try {
-      return await BeSafe.loc.getBest(15000);
+      var recipients = (Array.isArray(contacts) ? contacts : [])
+        .map(function (contact) { return contact && contact.phone ? contact.phone : ''; })
+        .filter(Boolean);
+      var agent = typeof userAgent === 'string' ? userAgent : navigator.userAgent;
+      var separator = /iPhone|iPad|iPod/i.test(agent) ? ';' : ',';
+      return 'sms:' + recipients.join(separator) + '?body=' + encodeURIComponent(message || '');
+    } catch (e) {
+      throw new Error('The SMS link could not be created.');
+    }
+  }
+
+  function wait(ms) {
+    try {
+      return new Promise(function (resolve) {
+        window.setTimeout(resolve, ms);
+      });
+    } catch (e) {
+      return Promise.resolve();
+    }
+  }
+
+  function getLastSentAt() {
+    try {
+      var value = Number(window.localStorage.getItem(COOLDOWN_KEY) || 0);
+      return isFinite(value) ? value : 0;
+    } catch (e) {
+      throw new Error('The SOS cooldown could not be checked.');
+    }
+  }
+
+  function recordSentAt(timestamp) {
+    try {
+      window.localStorage.setItem(COOLDOWN_KEY, String(timestamp));
+    } catch (e) {
+      throw new Error('The SOS cooldown could not be saved.');
+    }
+  }
+
+  async function getLocation() {
+    try {
+      var loc = window.Loc || BeSafe.loc;
+      if (loc && typeof loc.getOnce === 'function') return await loc.getOnce();
+      if (loc && typeof loc.getCurrent === 'function') return await loc.getCurrent(15000);
+      throw new Error('Location service is unavailable.');
     } catch (e) {
       setStatus('Could not get your location. Alert sent without location.');
       return null;
     }
   }
 
-  async function dispatchSosAlerts(contacts, position) {
+  async function startLiveShare(position) {
     try {
-      var smsLink = document.getElementById('sos-sms-link');
-      var href = BeSafe.contacts.smsLink(buildMessage(position));
-      var statusMessages = [];
-      if (!position) {
-        statusMessages.push('Could not get your location. Alert sent without location.');
+      if (!window.Share || typeof window.Share.start !== 'function') {
+        throw new Error('Live sharing is unavailable.');
       }
-      statusMessages.push('Opening SMS to ' + contacts.length +
-        (contacts.length === 1 ? ' contact. Press Send in your SMS app.' : ' contacts. Press Send in your SMS app.'));
-      smsLink.href = href;
-      smsLink.hidden = false;
-      setStatus(statusMessages.join(' '));
-
-      var result = await BeSafe.mail.sendToContacts(contacts, {
-        fromName: BeSafe.contacts.displayName(),
-        subject: 'SOS from ' + BeSafe.contacts.displayName(),
-        message: buildMessage(position),
-        mapLink: BeSafe.loc.mapsLink(position)
-      });
-
-      if (result.disabled && /email is not set up|emailjs keys/i.test(result.reason || '')) {
-        statusMessages.push('Email is not set up yet. Add EmailJS keys in js/config.js.');
-      } else if (result.disabled) {
-        statusMessages.push(result.reason || 'Email alerts could not be sent.');
-      }
-      setStatus(statusMessages.join(' '));
-      window.setTimeout(function () {
-        try {
-          window.location.href = href;
-        } catch (e) {
-          setStatus('SMS app could not open. Use the Open SMS link.');
-        }
-      }, 400);
+      return await window.Share.start(60, position || undefined, !position);
     } catch (e) {
-      throw new Error('SOS alerts could not be prepared.');
+      var status = document.getElementById('share-status');
+      if (status) status.textContent = e.message || 'Live location sharing could not start.';
+      return null;
     }
   }
 
-  async function trigger(button, ring, label) {
-    if (sending) return;
+  function emailConfigured(mail) {
     try {
-      sending = true;
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
-      setLabel(label, 'Sending');
+      return Boolean(mail && typeof mail.isConfigured === 'function' && mail.isConfigured());
+    } catch (e) {
+      return false;
+    }
+  }
 
-      var contacts = BeSafe.contacts.list();
-      if (contacts.length === 0) {
-        setStatus('No emergency contacts saved. Call 112 now, or add contacts first.');
-        resetButton(button, ring, label);
+  async function sendEmails(contacts, subject, message, sender) {
+    try {
+      var mail = window.Mail || BeSafe.mail;
+      if (!emailConfigured(mail)) {
+        var reason = mail && typeof mail.unavailableReason === 'function'
+          ? mail.unavailableReason()
+          : '';
+        if (/YOUR_|not set up|keys/i.test(reason || '')) {
+          return { configured: false, sent: 0 };
+        }
+        return { configured: false, sent: 0, reason: reason };
+      }
+      var sent = 0;
+      for (var i = 0; i < contacts.length; i++) {
+        try {
+          await mail.send(
+            contacts[i].email || '',
+            subject,
+            message,
+            sender.fromName,
+            sender.replyTo
+          );
+          sent += 1;
+        } catch (e) {
+          continue;
+        }
+      }
+      return { configured: true, sent: sent };
+    } catch (e) {
+      return { configured: true, sent: 0, reason: e.message };
+    }
+  }
+
+  async function runSos() {
+    try {
+      if (sending) return;
+      sending = true;
+      var now = Date.now();
+      if (now - getLastSentAt() < COOLDOWN_MS) {
+        setStatus('SOS already sent. Wait 30 seconds.');
         return;
       }
 
-      var position = await fetchSosLocation();
-      await dispatchSosAlerts(contacts, position);
+      var contacts = await BeSafe.contacts.list();
+      if (!contacts.length) {
+        setStatus('Add an emergency contact first.');
+        return;
+      }
+      recordSentAt(now);
+      setStatus('Sending SOS...');
+
+      var position = await getLocation();
+      if (!position) await wait(500);
+      var session = await startLiveShare(position);
+      if (session && session.position) position = session.position;
+      var trackingLink = session && session.link
+        ? session.link
+        : window.Share && typeof window.Share.getLink === 'function'
+          ? window.Share.getLink()
+          : '';
+      var sender = senderDetails();
+      var subject = 'SOS Alert by ' + sender.fromName;
+      var message = buildMessage(position, trackingLink, sender.fromName);
+      var emailResult = await sendEmails(contacts, subject, message, sender);
+
+      if (!emailResult.configured) {
+        var emailStatus = /YOUR_|not set up|keys/i.test(emailResult.reason || '')
+          ? 'Email is not set up yet. Add EmailJS keys in js/config.js.'
+          : emailResult.reason || 'Email service is unavailable.';
+        setStatus(emailStatus);
+        await wait(900);
+      } else {
+        setStatus('Email sent to ' + emailResult.sent + ' of ' + contacts.length + ' contacts');
+        await wait(650);
+      }
+
+      var smsUrl = buildSmsLink(contacts, message);
+      setStatus('Opening SMS. Press Send in your SMS app.');
+      await wait(200);
+      window.location.href = smsUrl;
     } catch (e) {
-      setStatus('SOS could not finish. Call 112 now.');
+      setStatus(e.message || 'SOS could not be completed. Call 112 if you need help now.');
     } finally {
-      resetButton(button, ring, label);
+      sending = false;
     }
   }
 
@@ -142,27 +244,27 @@
     try {
       var ring = button.querySelector('[data-sos-ring]');
       var label = button.querySelector('[data-sos-label]');
-      if (!ring || !label) throw new Error('The SOS button is missing its progress ring or label.');
+      if (!ring || !label) throw new Error('The SOS button progress indicator is missing.');
       var holding = false;
       var holdStart = 0;
-      var frame = 0;
+      var frameId = 0;
       ring.style.strokeDasharray = String(CIRCUMFERENCE);
       setProgress(ring, 0);
 
-      function resetHold() {
+      function stopHold() {
         try {
           if (!holding) return;
           holding = false;
-          window.cancelAnimationFrame(frame);
+          window.cancelAnimationFrame(frameId);
           button.classList.remove('is-holding');
           setProgress(ring, 0);
-          setLabel(label, 'Hold 3 sec');
+          label.textContent = 'Hold 3 sec';
         } catch (e) {
-          setStatus('SOS hold could not be cancelled.');
+          setStatus('The SOS hold could not be cancelled.');
         }
       }
 
-      function step(now) {
+      function frame(now) {
         try {
           if (!holding) return;
           var fraction = (now - holdStart) / HOLD_MS;
@@ -170,21 +272,21 @@
           if (fraction >= 1) {
             holding = false;
             button.classList.remove('is-holding');
-            trigger(button, ring, label);
+            label.textContent = 'Sending';
+            runSos();
             return;
           }
-          frame = window.requestAnimationFrame(step);
+          frameId = window.requestAnimationFrame(frame);
         } catch (e) {
           holding = false;
-          setStatus('SOS hold failed. Call 112 if you need help now.');
-          resetButton(button, ring, label);
+          setStatus('The SOS hold failed. Call 112 if you need help now.');
         }
       }
 
-      function beginHold(event) {
+      function startHold(event) {
         try {
           if (sending || holding) return;
-          if (event && event.type === 'pointerdown') {
+          if (event.type === 'pointerdown') {
             if (event.button !== undefined && event.button !== 0) return;
             event.preventDefault();
             if (button.setPointerCapture && event.pointerId !== undefined) {
@@ -194,35 +296,49 @@
           holding = true;
           holdStart = performance.now();
           button.classList.add('is-holding');
-          setLabel(label, 'Keep holding');
-          frame = window.requestAnimationFrame(step);
+          label.textContent = 'Keep holding';
+          frameId = window.requestAnimationFrame(frame);
         } catch (e) {
-          setStatus('SOS hold could not start. Call 112 if you need help now.');
+          setStatus('The SOS hold could not start.');
         }
       }
 
-      function onKeyDown(event) {
-        if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
+      function keyDown(event) {
+        try {
+          if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
+            event.preventDefault();
+            startHold(event);
+          }
+        } catch (e) {
+          setStatus('The SOS button could not be used.');
+        }
+      }
+
+      function keyUp(event) {
+        try {
+          if (event.key === ' ' || event.key === 'Enter') {
+            event.preventDefault();
+            stopHold();
+          }
+        } catch (e) {
+          setStatus('The SOS hold could not be cancelled.');
+        }
+      }
+
+      button.addEventListener('pointerdown', startHold);
+      button.addEventListener('pointerup', stopHold);
+      button.addEventListener('pointercancel', stopHold);
+      button.addEventListener('lostpointercapture', stopHold);
+      button.addEventListener('keydown', keyDown);
+      button.addEventListener('keyup', keyUp);
+      button.addEventListener('blur', stopHold);
+      button.addEventListener('contextmenu', function (event) {
+        try {
           event.preventDefault();
-          beginHold(event);
+        } catch (e) {
+          setStatus('The SOS button could not be used.');
         }
-      }
-
-      function onKeyUp(event) {
-        if (event.key === ' ' || event.key === 'Enter') {
-          event.preventDefault();
-          resetHold();
-        }
-      }
-
-      button.addEventListener('pointerdown', beginHold);
-      button.addEventListener('pointerup', resetHold);
-      button.addEventListener('pointercancel', resetHold);
-      button.addEventListener('lostpointercapture', resetHold);
-      button.addEventListener('keydown', onKeyDown);
-      button.addEventListener('keyup', onKeyUp);
-      button.addEventListener('blur', resetHold);
-      button.addEventListener('contextmenu', function (event) { event.preventDefault(); });
+      });
     } catch (e) {
       setStatus('The SOS button could not start. Call 112 if you need help.');
     }
@@ -231,26 +347,21 @@
   function init() {
     try {
       if (initialized) return;
-      var buttons = document.querySelectorAll('[data-sos-button]');
-      if (!buttons.length) throw new Error('No SOS buttons were found.');
-      Array.prototype.forEach.call(buttons, wireButton);
+      var button = document.getElementById('btn-sos');
+      if (!button) throw new Error('The SOS button was not found.');
+      wireButton(button);
       initialized = true;
     } catch (e) {
-      setStatus('The SOS buttons could not start. Call 112 if you need help.');
+      setStatus(e.message || 'The SOS button could not start.');
     }
   }
 
-  BeSafe.sos = {
+  var api = {
     init: init,
-    trigger: function () {
-      try {
-        var button = document.querySelector('[data-sos-button]');
-        if (!button) throw new Error('No SOS button was found.');
-        trigger(button, button.querySelector('[data-sos-ring]'), button.querySelector('[data-sos-label]'));
-      } catch (e) {
-        setStatus('SOS could not start. Call 112 if you need help.');
-      }
-    }
+    trigger: runSos,
+    buildMessage: buildMessage,
+    buildSmsLink: buildSmsLink
   };
-  window.SOS = BeSafe.sos;
+  BeSafe.sos = api;
+  window.SOS = api;
 })();

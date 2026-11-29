@@ -46,15 +46,38 @@
     }, false, 'Email service could not start. Alerts will use SMS only.');
   }
 
+  async function send(to, subject, message, fromName, replyTo, extraParams) {
+    try {
+      var recipient = typeof to === 'string' ? to.trim() : '';
+      if (!recipient) throw new Error('An email address is required.');
+      if (!init()) throw new Error(unavailableReason());
+      if (!navigator.onLine) throw new Error('You are offline. Email could not be sent.');
+
+      var c = BeSafe.util.config();
+      var templateParams = {
+        to_email: recipient,
+        subject: subject || 'BeSafe alert',
+        message: message || '',
+        from_name: fromName || 'BeSafe user',
+        reply_to: replyTo || ''
+      };
+      if (extraParams && typeof extraParams === 'object') {
+        Object.keys(extraParams).forEach(function (key) {
+          if (!Object.prototype.hasOwnProperty.call(templateParams, key)) {
+            templateParams[key] = extraParams[key];
+          }
+        });
+      }
+      return await window.emailjs.send(c.EMAILJS_SERVICE_ID, c.EMAILJS_TEMPLATE_ID, templateParams);
+    } catch (e) {
+      throw new Error(e && e.message ? e.message : 'Email could not be sent.');
+    }
+  }
+
   function sendOne(contact, payload) {
     try {
-      var c = BeSafe.util.config();
-      return window.emailjs.send(c.EMAILJS_SERVICE_ID, c.EMAILJS_TEMPLATE_ID, {
+      return send(contact.email, payload.subject, payload.message, payload.fromName, payload.replyTo, {
         to_name: contact.name,
-        to_email: contact.email,
-        from_name: payload.fromName || 'BeSafe user',
-        subject: payload.subject || 'BeSafe alert',
-        message: payload.message || '',
         map_link: payload.mapLink || 'Location not available',
         sent_at: BeSafe.util.formatDateTime(Date.now())
       });
@@ -111,6 +134,7 @@
     init: init,
     isConfigured: isConfigured,
     unavailableReason: unavailableReason,
+    send: send,
     sendToContacts: sendToContacts,
     describeResult: describeResult
   };
