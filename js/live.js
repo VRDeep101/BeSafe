@@ -7,13 +7,15 @@
 
   var firestore = null;
   var initialized = false;
+  var persistenceStarted = false;
   var trackingUnsubscribe = null;
   var trackingTimeout = null;
+  var updateInterval = null;
   var trackingSessionId = null;
+  var latestUpdateAt = null;
+  var liveActive = false;
   var TRACKING_LIMIT_MS = 2 * 60 * 60 * 1000;
 
-  // TEST MODE ONLY: Firestore rules for live_sessions may use
-  // match /live_sessions/{sessionId} { allow read, write: if true; }.
   function isPlaceholder(value) {
     try {
       return typeof value !== 'string' || value.trim() === '' || value.indexOf('YOUR_') === 0;
@@ -27,9 +29,7 @@
       if (initialized) return firestore;
       var config = window.CONFIG && window.CONFIG.firebase;
       if (!config || isPlaceholder(config.apiKey) || isPlaceholder(config.authDomain) ||
-          isPlaceholder(config.projectId) || isPlaceholder(config.appId)) {
-        return null;
-      }
+          isPlaceholder(config.projectId) || isPlaceholder(config.appId)) return null;
       if (!window.firebase || typeof window.firebase.initializeApp !== 'function') {
         throw new Error('Firebase SDK did not load.');
       }
@@ -40,9 +40,28 @@
         ? app.firestore()
         : window.firebase.firestore();
       initialized = true;
+      enableOfflinePersistence();
       return firestore;
     } catch (e) {
       throw new Error('Firebase could not be initialized. Check the Firebase configuration and SDK.');
+    }
+  }
+
+  function enableOfflinePersistence() {
+    try {
+      if (persistenceStarted || !firestore ||
+          typeof firestore.enablePersistence !== 'function') return;
+      persistenceStarted = true;
+      try {
+        var persistence = firestore.enablePersistence({ synchronizeTabs: true });
+        if (persistence && typeof persistence.catch === 'function') {
+          persistence.catch(function () {});
+        }
+      } catch (e) {
+        persistenceStarted = true;
+      }
+    } catch (e) {
+      persistenceStarted = true;
     }
   }
 
@@ -132,10 +151,13 @@
       trackingUnsubscribe = null;
       if (trackingTimeout) window.clearTimeout(trackingTimeout);
       trackingTimeout = null;
+      if (updateInterval) window.clearInterval(updateInterval);
+      updateInterval = null;
       trackingSessionId = null;
     } catch (e) {
       trackingUnsubscribe = null;
       trackingTimeout = null;
+      updateInterval = null;
       throw new Error('The live tracking listener could not be stopped.');
     }
   }
@@ -149,46 +171,110 @@
     }
   }
 
+  function showLiveIndicator(active) {
+    try {
+      var dot = document.getElementById('live-dot');
+      if (dot) {
+        dot.hidden = !active;
+        dot.setAttribute('aria-label', active ? 'Live' : 'Not live');
+      }
+    } catch (e) {
+      throw new Error('The live status indicator could not be updated.');
+    }
+  }
+
+  function formatUpdatedAgo() {
+    try {
+      var label = document.getElementById('track-updated');
+      if (!label) return;
+      if (!liveActive || !latestUpdateAt) {
+        label.textContent = '';
+        return;
+      }
+      var seconds = Math.max(0, Math.floor((Date.now() - latestUpdateAt) / 1000));
+      label.textContent = seconds < 5
+        ? 'Updated just now.'
+        : 'Updated ' + seconds + ' second' + (seconds === 1 ? '' : 's') + ' ago.';
+    } catch (e) {
+      throw new Error('The last update time could not be shown.');
+    }
+  }
+
+  function updateTrackPosition(position) {
+    try {
+      if (window.App && typeof window.App.onTrackedPosition === 'function') {
+        window.App.onTrackedPosition(position || null);
+      }
+    } catch (e) {
+      showTrackStatus('Live tracking is off');
+    }
+  }
+
   function openFromUrl() {
     try {
       var sessionId = new URLSearchParams(window.location.search).get('track');
       if (!sessionId) return false;
       var card = document.getElementById('track-card');
       if (card) card.hidden = false;
-      if (window.App && typeof window.App.switchTab === 'function') {
+      if (window.App && typeof window.App.switchPanel === 'function') {
+        window.App.switchPanel('home');
+      } else if (window.App && typeof window.App.switchTab === 'function') {
         window.App.switchTab('home');
       }
       if (trackingSessionId === sessionId && trackingUnsubscribe) return true;
       stopWatching();
       trackingSessionId = sessionId;
+      liveActive = false;
+      latestUpdateAt = null;
+      showLiveIndicator(false);
       showTrackStatus('Live tracking is off');
+      formatUpdatedAgo();
+
       trackingUnsubscribe = watchSession(sessionId, function (position) {
         try {
           if (!position || !position.active ||
               typeof position.lat !== 'number' || typeof position.lng !== 'number') {
+            liveActive = false;
+            latestUpdateAt = null;
+            showLiveIndicator(false);
             showTrackStatus('Live tracking is off');
+            formatUpdatedAgo();
+            updateTrackPosition(null);
             return;
           }
+          liveActive = true;
+          latestUpdateAt = position.updatedAt || Date.now();
+          showLiveIndicator(true);
+          showTrackStatus('Live tracking');
+          formatUpdatedAgo();
           if (window.MapView && typeof window.MapView.addPin === 'function') {
             window.MapView.addPin({ lat: position.lat, lng: position.lng });
           }
-          showTrackStatus(position.updatedAt
-            ? 'Live location updated at ' + new Date(position.updatedAt).toLocaleTimeString() + '.'
-            : 'Live location is updating.');
+          updateTrackPosition(position);
         } catch (e) {
+          liveActive = false;
+          showLiveIndicator(false);
           showTrackStatus('Live tracking is off');
         }
       });
+
+      updateInterval = window.setInterval(formatUpdatedAgo, 5000);
       trackingTimeout = window.setTimeout(function () {
         try {
           stopWatching();
+          liveActive = false;
+          latestUpdateAt = null;
+          showLiveIndicator(false);
           showTrackStatus('Live tracking is off');
+          formatUpdatedAgo();
+          updateTrackPosition(null);
         } catch (e) {
           showTrackStatus('Live tracking is off');
         }
       }, TRACKING_LIMIT_MS);
       return true;
     } catch (e) {
+      showLiveIndicator(false);
       showTrackStatus('Live tracking is off');
       return false;
     }
@@ -199,6 +285,7 @@
     publish: publish,
     stop: stop,
     watchSession: watchSession,
-    openFromUrl: openFromUrl
+    openFromUrl: openFromUrl,
+    stopWatching: stopWatching
   };
 })();

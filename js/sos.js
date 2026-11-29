@@ -153,6 +153,17 @@
     }
   }
 
+  function vibrateOnAlert() {
+    try {
+      var setting = document.getElementById('toggle-vibrate');
+      if (setting && setting.checked && navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([180, 90, 180]);
+      }
+    } catch (e) {
+      throw new Error('Vibration could not be started.');
+    }
+  }
+
   async function sendEmails(contacts, subject, message, sender) {
     try {
       var mail = window.Mail || BeSafe.mail;
@@ -203,6 +214,7 @@
       }
       recordSentAt(now);
       setStatus('Sending SOS...');
+      vibrateOnAlert();
 
       var position = await getLocation();
       if (!position) await wait(500);
@@ -216,17 +228,32 @@
       var sender = senderDetails();
       var subject = 'SOS Alert by ' + sender.fromName;
       var message = buildMessage(position, trackingLink, sender.fromName);
-      var emailResult = await sendEmails(contacts, subject, message, sender);
-
-      if (!emailResult.configured) {
-        var emailStatus = /YOUR_|not set up|keys/i.test(emailResult.reason || '')
-          ? 'Email is not set up yet. Add EmailJS keys in js/config.js.'
-          : emailResult.reason || 'Email service is unavailable.';
-        setStatus(emailStatus);
-        await wait(900);
+      if (!navigator.onLine && window.Offline &&
+          typeof window.Offline.queueAlert === 'function') {
+        try {
+          window.Offline.queueAlert(contacts, message, {
+            subject: subject,
+            fromName: sender.fromName,
+            replyTo: sender.replyTo
+          });
+          setStatus('SOS saved. Email will send when you are back online.');
+          await wait(650);
+        } catch (e) {
+          setStatus('SOS email could not be saved for later. Opening SMS.');
+          await wait(650);
+        }
       } else {
-        setStatus('Email sent to ' + emailResult.sent + ' of ' + contacts.length + ' contacts');
-        await wait(650);
+        var emailResult = await sendEmails(contacts, subject, message, sender);
+        if (!emailResult.configured) {
+          var emailStatus = /YOUR_|not set up|keys/i.test(emailResult.reason || '')
+            ? 'Email is not set up yet. Add EmailJS keys in js/config.js.'
+            : emailResult.reason || 'Email service is unavailable.';
+          setStatus(emailStatus);
+          await wait(900);
+        } else {
+          setStatus('Email sent to ' + emailResult.sent + ' of ' + contacts.length + ' contacts');
+          await wait(650);
+        }
       }
 
       var smsUrl = buildSmsLink(contacts, message);
