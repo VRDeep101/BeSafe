@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Quick SOS, timed location sharing with trusted contacts, and reports of unsafe spots.">
+  <meta name="description" content="BeSafe safety map, quick SOS, timed location sharing, and community hazard reports for Hadapsar, Pune.">
   <meta name="theme-color" content="#0B3D91">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -34,265 +34,192 @@
         </svg>
         <span class="brand-name">BeSafe</span>
       </div>
-      <span id="net-status" class="net-status" hidden>Offline</span>
+      <div class="header-actions">
+        <span id="net-status" class="net-status" hidden>Offline</span>
+        <button id="btn-profile" class="icon-btn" type="button" aria-label="Profile" aria-expanded="false" aria-controls="profile-panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
     </header>
+
+    <section id="profile-panel" class="profile-panel card" aria-label="Profile" hidden>
+      <div class="profile-row">
+        <div>
+          <p class="profile-title">Sign in</p>
+          <p id="profile-name" class="profile-name">Guest user</p>
+        </div>
+        <button id="btn-signin" class="btn btn--secondary" type="button" disabled>Sign in</button>
+      </div>
+      <p class="help">Account sign-in will be enabled in a later update.</p>
+    </section>
 
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
 
     <main id="main" tabindex="-1">
+      <div class="layout">
 
-      <!-- ============ SOS ============ -->
-      <section id="screen-sos" class="screen" aria-labelledby="h-sos">
-        <h1 id="h-sos" class="screen-title" tabindex="-1">Emergency</h1>
-
-        <div class="sos-wrap">
-          <button id="sos-btn" class="sos-btn" type="button"
-                  aria-label="SOS. Press and hold for 3 seconds to alert your contacts"
-                  aria-describedby="sos-help">
-            <svg class="sos-ring" viewBox="0 0 160 160" aria-hidden="true" focusable="false">
-              <circle class="sos-ring-track" cx="80" cy="80" r="74"></circle>
-              <circle id="sos-ring-progress" class="sos-ring-progress" cx="80" cy="80" r="74"></circle>
-            </svg>
-            <span class="sos-label" aria-hidden="true">SOS</span>
-            <span id="sos-sub" class="sos-sub" aria-hidden="true">Hold 3 sec</span>
-          </button>
-        </div>
-        <p id="sos-help" class="help center">Emails your location to your contacts and opens an SMS with a map link.</p>
-        <p id="sos-contact-hint" class="hint center"></p>
-
-        <div id="sos-result" class="card" hidden>
-          <div class="card-head">
-            <h2 class="card-title">Alert status</h2>
-            <button id="sos-result-close" type="button" class="icon-btn" aria-label="Close alert status">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            </button>
-          </div>
-          <ul id="sos-result-list" class="result-list" aria-live="polite"></ul>
-          <div class="stack">
-            <a id="sos-sms-link" class="btn btn--primary btn--block" href="sms:" hidden>Open SMS again</a>
-            <a class="btn btn--secondary btn--block" href="tel:112">Call 112</a>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2 class="card-title">Helplines</h2>
-          <ul class="helplines">
-            <li class="helpline">
-              <div>
-                <p class="helpline-number">112</p>
-                <p class="helpline-name">Emergency (police, fire, ambulance)</p>
-              </div>
-              <a class="btn btn--primary" href="tel:112" aria-label="Call 112, emergency">Call</a>
-            </li>
-            <li class="helpline">
-              <div>
-                <p class="helpline-number">181</p>
-                <p class="helpline-name">Women Helpline</p>
-              </div>
-              <a class="btn btn--primary" href="tel:181" aria-label="Call 181, Women Helpline">Call</a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <!-- ============ SHARE ============ -->
-      <section id="screen-share" class="screen" aria-labelledby="h-share" hidden>
-        <h1 id="h-share" class="screen-title" tabindex="-1">Share location</h1>
-
-        <div id="share-setup" class="card">
-          <fieldset class="fieldset">
-            <legend class="label">Share for</legend>
-            <div class="segmented">
-              <input type="radio" id="share-15" name="share-duration" value="15">
-              <label for="share-15">15 min</label>
-              <input type="radio" id="share-60" name="share-duration" value="60" checked>
-              <label for="share-60">1 hour</label>
-              <input type="radio" id="share-120" name="share-duration" value="120">
-              <label for="share-120">2 hours</label>
+        <!-- ============ MAP COLUMN ============ -->
+        <div class="map-column">
+          <section class="map-section" aria-label="Safety map">
+            <div class="map-box">
+              <div id="map" class="map" role="region" aria-label="Safety map for Hadapsar, Pune"></div>
+              <p id="map-fallback" class="map-fallback" hidden></p>
+              <button id="btn-sos" class="sos-btn sos-btn--overlay" type="button"
+                      aria-label="SOS. Hold 3 seconds to send SOS">
+                <svg class="sos-ring" viewBox="0 0 160 160" aria-hidden="true" focusable="false">
+                  <circle class="sos-ring-track" cx="80" cy="80" r="74"></circle>
+                  <circle class="sos-ring-progress" cx="80" cy="80" r="74"></circle>
+                </svg>
+                <span class="sos-label" aria-hidden="true">SOS</span>
+                <span class="sos-sub" aria-hidden="true">Hold 3 sec</span>
+              </button>
             </div>
-            <p id="err-share-duration" class="field-error" hidden></p>
-          </fieldset>
-          <button id="share-start" type="button" class="btn btn--primary btn--block">Start sharing</button>
-          <p id="share-interval-note" class="help"></p>
+
+            <ul class="legend" aria-label="Map legend">
+              <li><span class="dot dot--lighting" aria-hidden="true"></span>Lighting</li>
+              <li><span class="dot dot--harassment" aria-hidden="true"></span>Harassment</li>
+              <li><span class="dot dot--broken_footpath" aria-hidden="true"></span>Broken footpath</li>
+              <li><span class="dot dot--other" aria-hidden="true"></span>Other</li>
+            </ul>
+          </section>
+
+          <section id="area-summary" class="card" aria-labelledby="h-area-summary">
+            <div class="card-head">
+              <h2 id="h-area-summary" class="card-title">Area reports</h2>
+              <span class="count">Hadapsar, Pune</span>
+            </div>
+            <ul id="area-summary-list" class="summary-list">
+              <li><span class="dot dot--lighting" aria-hidden="true"></span><span>Lighting: 0 reports in last 7 days</span></li>
+              <li><span class="dot dot--harassment" aria-hidden="true"></span><span>Harassment: 0 reports in last 7 days</span></li>
+              <li><span class="dot dot--broken_footpath" aria-hidden="true"></span><span>Broken footpath: 0 reports in last 7 days</span></li>
+              <li><span class="dot dot--other" aria-hidden="true"></span><span>Other: 0 reports in last 7 days</span></li>
+            </ul>
+          </section>
         </div>
 
-        <div id="share-active" class="card card--live" hidden>
-          <p class="live-label"><span class="live-dot" aria-hidden="true"></span>Sharing your location</p>
-          <dl class="facts">
-            <div><dt>Time left</dt><dd id="share-remaining">-</dd></div>
-            <div><dt>Ends at</dt><dd id="share-ends">-</dd></div>
-            <div><dt>Last email</dt><dd id="share-last">-</dd></div>
-          </dl>
-          <p id="share-gps" class="help" aria-live="polite"></p>
-          <div class="stack">
-            <a id="share-sms-link" class="btn btn--secondary btn--block" href="sms:">Send SMS update</a>
-            <button id="share-stop" type="button" class="btn btn--primary btn--block">Stop sharing</button>
-          </div>
-        </div>
+        <!-- ============ CARDS COLUMN ============ -->
+        <div class="cards-column">
 
-        <div class="card">
-          <h2 class="card-title">How it works</h2>
-          <ul class="plain-list">
-            <li>Your contacts get a Google Maps link to where you are.</li>
-            <li>Sharing stops by itself when the time ends.</li>
-            <li>If you reload or reopen the app, sharing continues until the end time.</li>
-            <li>Email updates need the app open and an internet connection. Phones may pause apps in the background.</li>
-          </ul>
-        </div>
-      </section>
+          <!-- SOS Section -->
+          <section class="card sos-section" aria-labelledby="h-sos">
+            <h2 id="h-sos" class="card-title">Emergency SOS</h2>
+            <div class="sos-wrap">
+              <button id="btn-sos-2" class="sos-btn" type="button"
+                      aria-label="SOS. Hold 3 seconds to send SOS"
+                      aria-describedby="sos-help-text">
+                <svg class="sos-ring" viewBox="0 0 160 160" aria-hidden="true" focusable="false">
+                  <circle class="sos-ring-track" cx="80" cy="80" r="74"></circle>
+                  <circle class="sos-ring-progress" cx="80" cy="80" r="74"></circle>
+                </svg>
+                <span class="sos-label" aria-hidden="true">SOS</span>
+                <span class="sos-sub" aria-hidden="true">Hold 3 sec</span>
+              </button>
+            </div>
+            <p id="sos-help-text" class="help center">Hold 3 seconds to send SOS</p>
+          </section>
 
-      <!-- ============ MAP ============ -->
-      <section id="screen-map" class="screen" aria-labelledby="h-map" hidden>
-        <h1 id="h-map" class="screen-title" tabindex="-1">Map and reports</h1>
+          <!-- Emergency Contacts Section -->
+          <section class="card" aria-labelledby="h-contacts">
+            <div class="card-head">
+              <h2 id="h-contacts" class="card-title">Emergency contacts</h2>
+              <span id="contact-count" class="count">0 of 5</span>
+            </div>
+            <ul id="list-contacts" class="contact-list">
+              <li class="help">No contacts added yet.</li>
+            </ul>
 
-        <div class="map-box">
-          <div id="map" class="map" role="region" aria-label="Map of reported unsafe spots"></div>
-          <p id="map-fallback" class="map-fallback" hidden></p>
-        </div>
+            <form id="form-contact" novalidate>
+              <div class="field">
+                <label class="label" for="contact-name">Name</label>
+                <input id="contact-name" class="input" type="text" maxlength="50" autocomplete="off" placeholder="Contact name" required>
+              </div>
+              <div class="field">
+                <label class="label" for="contact-phone">Phone</label>
+                <input id="contact-phone" class="input" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="+91 98765 43210" required>
+              </div>
+              <div class="field">
+                <label class="label" for="contact-email">Email (optional)</label>
+                <input id="contact-email" class="input" type="email" inputmode="email" maxlength="100" autocomplete="off" placeholder="name@example.com">
+              </div>
+              <div class="stack">
+                <button id="contact-save" type="submit" class="btn btn--primary btn--block">Save contact</button>
+              </div>
+            </form>
+          </section>
 
-        <div class="map-tools">
-          <button id="map-locate" type="button" class="btn btn--secondary">Show my location</button>
-          <label class="check">
-            <input type="checkbox" id="show-demo">
-            <span>Show demo reports</span>
-          </label>
-        </div>
-
-        <ul class="legend" aria-label="Map legend">
-          <li><span class="dot dot--lighting" aria-hidden="true"></span>Poor lighting</li>
-          <li><span class="dot dot--harassment" aria-hidden="true"></span>Harassment</li>
-          <li><span class="dot dot--footpath" aria-hidden="true"></span>Broken footpath</li>
-          <li><span class="dot dot--other" aria-hidden="true"></span>Other</li>
-        </ul>
-
-        <form id="report-form" class="card" novalidate>
-          <h2 class="card-title">Report an unsafe spot</h2>
-
-          <div class="field">
-            <label class="label" for="report-type">Type</label>
-            <select id="report-type" class="input" aria-describedby="err-report-type" required>
-              <option value="">Choose a type</option>
-              <option value="lighting">Poor lighting</option>
-              <option value="harassment">Harassment</option>
-              <option value="footpath">Broken footpath</option>
-              <option value="other">Other</option>
-            </select>
-            <p id="err-report-type" class="field-error" hidden></p>
-          </div>
-
-          <div class="field">
-            <p class="label" id="report-loc-label">Location</p>
-            <p id="report-loc-text" class="loc-text" aria-labelledby="report-loc-label" aria-live="polite">Not set</p>
+          <!-- Location Share Section -->
+          <section class="card" aria-labelledby="h-share">
+            <h2 id="h-share" class="card-title">Location share</h2>
+            <div class="field">
+              <label class="label" for="select-duration">Duration</label>
+              <select id="select-duration" class="input">
+                <option value="15">15 min</option>
+                <option value="60" selected>1 hour</option>
+                <option value="120">2 hours</option>
+              </select>
+            </div>
             <div class="row">
-              <button id="report-use-loc" type="button" class="btn btn--secondary">Use my location</button>
-              <button id="report-pick" type="button" class="btn btn--secondary" aria-pressed="false">Pick on map</button>
+              <button id="btn-share-start" type="button" class="btn btn--primary">Start sharing</button>
+              <button id="btn-share-stop" type="button" class="btn btn--secondary" disabled>Stop sharing</button>
             </div>
-            <p id="err-report-loc" class="field-error" hidden></p>
-          </div>
+            <p id="share-status" class="help" aria-live="polite">Location sharing is off.</p>
+          </section>
 
-          <div class="field">
-            <label class="label" for="report-note">Note (optional)</label>
-            <textarea id="report-note" class="input textarea" maxlength="200" rows="3"
-                      aria-describedby="report-note-count err-report-note"
-                      placeholder="What did you notice? Time of day helps."></textarea>
-            <p id="report-note-count" class="counter">0 / 200</p>
-            <p id="err-report-note" class="field-error" hidden></p>
-          </div>
+          <!-- Community Reports Section -->
+          <section class="card" aria-labelledby="h-reports">
+            <h2 id="h-reports" class="card-title">Community reports</h2>
+            <form id="form-report" novalidate>
+              <div class="field">
+                <label class="label" for="select-report-type">Issue type</label>
+                <select id="select-report-type" class="input" required>
+                  <option value="">Choose a type</option>
+                  <option value="lighting">Lighting</option>
+                  <option value="harassment">Harassment</option>
+                  <option value="broken_footpath">Broken footpath</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="report-note">Note (optional)</label>
+                <textarea id="report-note" class="input textarea" maxlength="200" rows="3" placeholder="Describe what you observed."></textarea>
+              </div>
+              <div class="stack">
+                <button id="report-submit" type="submit" class="btn btn--primary btn--block">Submit report</button>
+              </div>
+            </form>
+          </section>
 
-          <button id="report-submit" type="submit" class="btn btn--primary btn--block">Save report</button>
-          <p class="help">Reports are saved on this device only and removed after 7 days. Do not include names or personal details.</p>
-        </form>
+          <!-- Helplines Card -->
+          <section class="card" aria-labelledby="h-helplines">
+            <h2 id="h-helplines" class="card-title">Helplines</h2>
+            <ul class="helplines">
+              <li class="helpline">
+                <div>
+                  <p class="helpline-number">112</p>
+                  <p class="helpline-name">Emergency</p>
+                </div>
+                <a id="btn-112" class="btn btn--primary" href="tel:112">Call 112</a>
+              </li>
+              <li class="helpline">
+                <div>
+                  <p class="helpline-number">181</p>
+                  <p class="helpline-name">Women Helpline</p>
+                </div>
+                <a id="btn-181" class="btn btn--primary" href="tel:181">Call 181</a>
+              </li>
+            </ul>
+          </section>
 
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">Active reports</h2>
-            <span id="report-count" class="count">0</span>
-          </div>
-          <p id="report-empty" class="help">No active reports.</p>
-          <ul id="report-list" class="report-list"></ul>
         </div>
-      </section>
-
-      <!-- ============ CONTACTS ============ -->
-      <section id="screen-contacts" class="screen" aria-labelledby="h-contacts" hidden>
-        <h1 id="h-contacts" class="screen-title" tabindex="-1">Contacts</h1>
-
-        <form id="user-name-form" class="card" novalidate>
-          <div class="field">
-            <label class="label" for="user-name">Your name</label>
-            <input id="user-name" class="input" type="text" autocomplete="name" maxlength="50"
-                   aria-describedby="user-name-help err-user-name">
-            <p id="user-name-help" class="help">Shown in alerts so your contacts know who needs help.</p>
-            <p id="err-user-name" class="field-error" hidden></p>
-          </div>
-          <button type="submit" class="btn btn--secondary btn--block">Save name</button>
-        </form>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 class="card-title">Emergency contacts</h2>
-            <span id="contact-count" class="count">0 of 5</span>
-          </div>
-          <p id="contact-empty" class="help">No contacts yet. Add up to 5 people you trust.</p>
-          <ul id="contact-list" class="contact-list"></ul>
-        </div>
-
-        <form id="contact-form" class="card" novalidate>
-          <h2 id="contact-form-title" class="card-title">Add contact</h2>
-          <p id="contact-limit" class="hint hint--warn" hidden>You have 5 contacts. Delete one to add another.</p>
-
-          <div class="field">
-            <label class="label" for="contact-name">Name</label>
-            <input id="contact-name" class="input" type="text" autocomplete="off" maxlength="50" required
-                   aria-describedby="err-contact-name">
-            <p id="err-contact-name" class="field-error" hidden></p>
-          </div>
-
-          <div class="field">
-            <label class="label" for="contact-phone">Phone</label>
-            <input id="contact-phone" class="input" type="tel" inputmode="tel" autocomplete="off" maxlength="20" required
-                   placeholder="+91 98765 43210" aria-describedby="contact-phone-help err-contact-phone">
-            <p id="contact-phone-help" class="help">Include the country code for numbers outside India.</p>
-            <p id="err-contact-phone" class="field-error" hidden></p>
-          </div>
-
-          <div class="field">
-            <label class="label" for="contact-email">Email (optional)</label>
-            <input id="contact-email" class="input" type="email" inputmode="email" autocomplete="off" maxlength="100"
-                   placeholder="name@example.com" aria-describedby="contact-email-help err-contact-email">
-            <p id="contact-email-help" class="help">Needed for email alerts. Without it, this contact gets SMS only.</p>
-            <p id="err-contact-email" class="field-error" hidden></p>
-          </div>
-
-          <div class="stack">
-            <button id="contact-save" type="submit" class="btn btn--primary btn--block">Save contact</button>
-            <button id="contact-cancel" type="button" class="btn btn--secondary btn--block" hidden>Cancel</button>
-          </div>
-        </form>
-      </section>
+      </div>
     </main>
-  </div>
 
-  <div class="bottom">
-    <p class="disclaimer" role="note">This app does not guarantee route safety. In an emergency, call 112.</p>
-    <nav class="tabbar" aria-label="Main">
-      <a href="#sos" data-nav="sos" class="tab">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v6M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <span>SOS</span>
-      </a>
-      <a href="#share" data-nav="share" class="tab">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-        <span>Share</span>
-      </a>
-      <a href="#map" data-nav="map" class="tab">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-        <span>Map</span>
-      </a>
-      <a href="#contacts" data-nav="contacts" class="tab">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <span>Contacts</span>
-      </a>
-    </nav>
+    <footer class="app-footer">
+      <p class="disclaimer" role="note">This app does not guarantee route safety. In an emergency, call 112.</p>
+    </footer>
   </div>
 
   <!-- Third-party libraries -->
@@ -300,7 +227,7 @@
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4.4.1/dist/email.min.js"></script>
 
-  <!-- App scripts: order matters -->
+  <!-- App scripts -->
   <script src="js/config.example.js"></script>
   <script src="js/config.js"></script>
   <script src="js/storage.js"></script>

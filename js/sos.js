@@ -1,8 +1,6 @@
 /*
  * BeSafe - sos.js
- * Hold the SOS button for 3 seconds. Then it gets your location, emails
- * all contacts through EmailJS and opens an SMS with a Google Maps link.
- * Works with touch, mouse and keyboard (hold Space or Enter).
+ * 3-second hold SOS trigger that emails saved contacts and opens an SMS draft.
  */
 (function () {
   'use strict';
@@ -20,24 +18,20 @@
   var sub = null;
 
   function setProgress(fraction) {
-    try {
+    BeSafe.util.safe(function () {
       var f = Math.min(1, Math.max(0, fraction));
       ring.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - f));
-    } catch (e) {
-      /* Progress ring is visual only. */
-    }
+    });
   }
 
   function setLabel(text) {
-    try {
+    BeSafe.util.safe(function () {
       sub.textContent = text;
-    } catch (e) {
-      /* Label is visual only; aria-label stays correct. */
-    }
+    });
   }
 
   function beginHold(event) {
-    try {
+    BeSafe.util.safe(function () {
       if (sending || holding) return;
       if (event && event.type === 'pointerdown') {
         if (event.button !== undefined && event.button !== 0) return;
@@ -49,13 +43,11 @@
       btn.classList.add('is-holding');
       setLabel('Keep holding');
       frame = window.requestAnimationFrame(step);
-    } catch (e) {
-      BeSafe.util.notify('SOS hold could not start. Call 112 if you need help now.', 'error');
-    }
+    }, undefined, 'SOS hold could not start. Call 112 if you need help now.');
   }
 
   function step(now) {
-    try {
+    BeSafe.util.safe(function () {
       if (!holding) return;
       var fraction = (now - holdStart) / HOLD_MS;
       setProgress(fraction);
@@ -66,49 +58,43 @@
         return;
       }
       frame = window.requestAnimationFrame(step);
-    } catch (e) {
+    }, undefined, function () {
       holding = false;
       BeSafe.util.notify('SOS hold failed. Call 112 if you need help now.', 'error');
-    }
+    });
   }
 
   function cancelHold() {
-    try {
+    BeSafe.util.safe(function () {
       if (!holding) return;
       holding = false;
       window.cancelAnimationFrame(frame);
       btn.classList.remove('is-holding');
       setProgress(0);
       setLabel('Hold 3 sec');
-    } catch (e) {
-      /* Reset failed; next hold resets again. */
-    }
+    });
   }
 
   function onKeyDown(event) {
-    try {
+    BeSafe.util.safe(function () {
       if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
         event.preventDefault();
         beginHold(event);
       }
-    } catch (e) {
-      BeSafe.util.notify('SOS keyboard hold could not start.', 'error');
-    }
+    }, undefined, 'SOS keyboard hold could not start.');
   }
 
   function onKeyUp(event) {
-    try {
+    BeSafe.util.safe(function () {
       if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault();
         cancelHold();
       }
-    } catch (e) {
-      /* Release handling failed; hold resets on blur. */
-    }
+    });
   }
 
   function buildMessage(pos) {
-    try {
+    return BeSafe.util.safe(function () {
       var name = BeSafe.contacts.displayName();
       if (!pos) {
         return 'SOS from ' + name + '. I need help. My location could not be found. Please call me now.';
@@ -118,68 +104,90 @@
         (pos.accuracy ? 'within ' + pos.accuracy + ' m, ' : '') +
         BeSafe.util.formatTime(pos.time) + ')';
       return 'SOS from ' + name + '. I need help. My location: ' + link + detail + '. Please call me now.';
-    } catch (e) {
-      return 'SOS. I need help. Please call me now.';
-    }
+    }, 'SOS. I need help. Please call me now.');
   }
 
   function addResultLine(text) {
-    try {
+    return BeSafe.util.safe(function () {
       var li = document.createElement('li');
       li.textContent = text;
       BeSafe.util.byId('sos-result-list').appendChild(li);
       return li;
-    } catch (e) {
-      return null;
-    }
+    }, null);
   }
 
   function showResultPanel() {
-    try {
+    return BeSafe.util.safe(function () {
       var panel = BeSafe.util.byId('sos-result');
       BeSafe.util.byId('sos-result-list').textContent = '';
       panel.hidden = false;
       return panel;
-    } catch (e) {
-      return null;
-    }
+    }, null);
   }
 
   function closeResult() {
-    try {
+    BeSafe.util.safe(function () {
       BeSafe.util.byId('sos-result').hidden = true;
       btn.focus();
-    } catch (e) {
-      /* Panel close is cosmetic. */
-    }
+    });
   }
 
   function vibrate(pattern) {
-    try {
+    BeSafe.util.safe(function () {
       if (navigator.vibrate) navigator.vibrate(pattern);
-    } catch (e) {
-      /* Vibration is optional. */
-    }
+    });
   }
 
   function openSms(href) {
-    try {
+    BeSafe.util.safe(function () {
       window.location.href = href;
-    } catch (e) {
-      BeSafe.util.notify('SMS app could not open. Use the "Open SMS" button.', 'error');
-    }
+    }, undefined, 'SMS app could not open. Use the "Open SMS" button.');
   }
 
   function resetButton() {
-    try {
-      sending = false;
+    sending = false;
+    BeSafe.util.safe(function () {
       btn.disabled = false;
       btn.removeAttribute('aria-busy');
       setProgress(0);
       setLabel('Hold 3 sec');
-    } catch (e) {
-      sending = false;
+    });
+  }
+
+  async function fetchSosLocation() {
+    var locLine = addResultLine('Finding your location');
+    try {
+      var pos = await BeSafe.loc.getBest(8000);
+      locLine.textContent = pos.stale
+        ? 'Using your last known location from ' + BeSafe.util.formatTime(pos.time) + '.'
+        : 'Location found' + (pos.accuracy ? ', within ' + pos.accuracy + ' m.' : '.');
+      return pos;
+    } catch (locErr) {
+      locLine.textContent = locErr.message + ' The alert is sent without a location.';
+      return null;
     }
+  }
+
+  async function dispatchSosAlerts(contacts, pos) {
+    var smsLink = BeSafe.util.byId('sos-sms-link');
+    var message = buildMessage(pos);
+    var href = BeSafe.contacts.smsLink(message);
+    smsLink.setAttribute('href', href);
+    smsLink.hidden = false;
+
+    var mailLine = addResultLine('Sending email alerts');
+    var mailPromise = BeSafe.mail.sendToContacts(contacts, {
+      fromName: BeSafe.contacts.displayName(),
+      subject: 'SOS from ' + BeSafe.contacts.displayName(),
+      message: message,
+      mapLink: BeSafe.loc.mapsLink(pos)
+    });
+
+    addResultLine('Opening SMS to ' + contacts.length + (contacts.length === 1 ? ' contact.' : ' contacts.') + ' Press send in your SMS app.');
+    window.setTimeout(function () { openSms(href); }, 400);
+
+    var result = await mailPromise;
+    mailLine.textContent = BeSafe.mail.describeResult(result);
   }
 
   async function trigger() {
@@ -190,46 +198,18 @@
       setLabel('Sending');
       vibrate([200, 100, 200]);
       showResultPanel();
-      var smsLink = BeSafe.util.byId('sos-sms-link');
 
       var contacts = BeSafe.contacts.list();
       if (contacts.length === 0) {
         addResultLine('No emergency contacts saved. Call 112 now, or add contacts in the Contacts tab.');
-        smsLink.hidden = true;
+        BeSafe.util.byId('sos-sms-link').hidden = true;
         BeSafe.util.notify('No emergency contacts saved. Call 112.', 'error');
         resetButton();
         return;
       }
 
-      var locLine = addResultLine('Finding your location');
-      var pos = null;
-      try {
-        pos = await BeSafe.loc.getBest(8000);
-        locLine.textContent = pos.stale
-          ? 'Using your last known location from ' + BeSafe.util.formatTime(pos.time) + '.'
-          : 'Location found' + (pos.accuracy ? ', within ' + pos.accuracy + ' m.' : '.');
-      } catch (locErr) {
-        locLine.textContent = locErr.message + ' The alert is sent without a location.';
-      }
-
-      var message = buildMessage(pos);
-      var href = BeSafe.contacts.smsLink(message);
-      smsLink.setAttribute('href', href);
-      smsLink.hidden = false;
-
-      var mailLine = addResultLine('Sending email alerts');
-      var mailPromise = BeSafe.mail.sendToContacts(contacts, {
-        fromName: BeSafe.contacts.displayName(),
-        subject: 'SOS from ' + BeSafe.contacts.displayName(),
-        message: message,
-        mapLink: BeSafe.loc.mapsLink(pos)
-      });
-
-      addResultLine('Opening SMS to ' + contacts.length + (contacts.length === 1 ? ' contact.' : ' contacts.') + ' Press send in your SMS app.');
-      window.setTimeout(function () { openSms(href); }, 400);
-
-      var result = await mailPromise;
-      mailLine.textContent = BeSafe.mail.describeResult(result);
+      var pos = await fetchSosLocation();
+      await dispatchSosAlerts(contacts, pos);
       BeSafe.util.notify('SOS alert triggered. Check the status below.', 'info');
       resetButton();
     } catch (e) {
@@ -239,7 +219,7 @@
   }
 
   function init() {
-    try {
+    BeSafe.util.safe(function () {
       btn = BeSafe.util.byId('sos-btn');
       ring = BeSafe.util.byId('sos-ring-progress');
       sub = BeSafe.util.byId('sos-sub');
@@ -255,9 +235,7 @@
       btn.addEventListener('blur', cancelHold);
       btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
       BeSafe.util.byId('sos-result-close').addEventListener('click', closeResult);
-    } catch (e) {
-      BeSafe.util.notify('The SOS button could not start. Call 112 if you need help.', 'error');
-    }
+    }, undefined, 'The SOS button could not start. Call 112 if you need help.');
   }
 
   BeSafe.sos = {

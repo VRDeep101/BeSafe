@@ -2,81 +2,81 @@ const Seed = {
   reports: [
     {
       "type": "lighting",
-      "lat": 19.1024,
-      "lng": 72.8315,
-      "note": "Street lighting appears insufficient along a pedestrian route at night.",
+      "lat": 18.4924,
+      "lng": 73.9126,
+      "note": "Streetlights appear insufficient along the pedestrian route, reducing visibility after dark.",
       "createdAt": "2026-11-29T06:30:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "broken_footpath",
-      "lat": 19.1082,
-      "lng": 72.8421,
-      "note": "Uneven footpath tiles may create a tripping hazard for pedestrians.",
+      "lat": 18.4978,
+      "lng": 73.9214,
+      "note": "Uneven pavement tiles may cause pedestrians to trip while walking.",
       "createdAt": "2026-11-29T06:45:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "harassment",
-      "lat": 19.1156,
-      "lng": 72.8563,
-      "note": "Pedestrians report feeling uncomfortable in isolated public walking areas.",
+      "lat": 18.5032,
+      "lng": 73.9345,
+      "note": "An isolated public walking area may create discomfort for people travelling alone.",
       "createdAt": "2026-11-29T07:00:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "other",
-      "lat": 19.1213,
-      "lng": 72.8642,
-      "note": "Construction debris is obstructing part of the pedestrian walkway.",
+      "lat": 18.5106,
+      "lng": 73.9421,
+      "note": "Pedestrian space is narrowed by temporary obstructions near a busy walking corridor.",
       "createdAt": "2026-11-29T07:15:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "lighting",
-      "lat": 19.1261,
-      "lng": 72.8257,
-      "note": "A dimly lit passage may reduce visibility for people walking after dark.",
+      "lat": 18.5168,
+      "lng": 73.9053,
+      "note": "Poor street lighting makes it difficult to see obstacles along the road at night.",
       "createdAt": "2026-11-29T07:30:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "broken_footpath",
-      "lat": 19.1048,
-      "lng": 72.8671,
-      "note": "Damaged paving and loose blocks make the footpath difficult to navigate.",
+      "lat": 18.5221,
+      "lng": 73.9187,
+      "note": "Damaged footpath sections create difficulty for pedestrians and wheelchair users.",
       "createdAt": "2026-11-29T07:45:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "harassment",
-      "lat": 19.1127,
-      "lng": 72.8368,
-      "note": "An isolated pedestrian area creates discomfort for people travelling alone.",
+      "lat": 18.4986,
+      "lng": 73.9472,
+      "note": "Limited visibility around a public waiting area may make commuters feel uncomfortable.",
       "createdAt": "2026-11-29T08:00:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "other",
-      "lat": 19.1284,
-      "lng": 72.8495,
-      "note": "A narrow walkway has limited pedestrian access due to nearby obstructions.",
+      "lat": 18.5089,
+      "lng": 73.9276,
+      "note": "Roadside construction materials are obstructing part of the pedestrian pathway.",
       "createdAt": "2026-11-29T08:15:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "lighting",
-      "lat": 19.1179,
-      "lng": 72.8293,
-      "note": "Some streetlights appear dim, reducing visibility along the road.",
+      "lat": 18.5254,
+      "lng": 73.9382,
+      "note": "A dark stretch near a public transit route has limited lighting coverage.",
       "createdAt": "2026-11-29T08:30:00.000Z",
       "label": "DEMO"
     },
     {
       "type": "broken_footpath",
-      "lat": 19.1095,
-      "lng": 72.8598,
-      "note": "An uneven footpath surface may pose a hazard to pedestrians and wheelchair users.",
+      "lat": 18.5137,
+      "lng": 73.9162,
+      "note": "Broken paving and uneven surfaces make the walking path difficult to access.",
       "createdAt": "2026-11-29T08:45:00.000Z",
       "label": "DEMO"
     }

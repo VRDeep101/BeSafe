@@ -1,7 +1,6 @@
 /*
  * BeSafe - loc.js
- * Geolocation helpers: current position, watching, last known position,
- * and Google Maps links.
+ * Geolocation helpers, last known fallback, and Google Maps link formatting.
  */
 (function () {
   'use strict';
@@ -10,11 +9,7 @@
   var LAST_KEY = 'last_location';
 
   function isSupported() {
-    try {
-      return 'geolocation' in navigator;
-    } catch (e) {
-      return false;
-    }
+    return typeof navigator !== 'undefined' && 'geolocation' in navigator;
   }
 
   function toPos(p) {
@@ -31,42 +26,33 @@
   }
 
   function errorText(err) {
-    try {
-      if (!err) return 'Your location could not be found.';
-      if (err.code === 1) return 'Location access is blocked. Allow location for this site in your browser settings.';
-      if (err.code === 2) return 'Your location is not available right now. Try moving to an open area.';
-      if (err.code === 3) return 'Finding your location took too long. Try again.';
-      return 'Your location could not be found.';
-    } catch (e) {
-      return 'Your location could not be found.';
-    }
+    if (!err) return 'Your location could not be found.';
+    if (err.code === 1) return 'Location access is blocked. Allow location for this site in your browser settings.';
+    if (err.code === 2) return 'Your location is not available right now. Try moving to an open area.';
+    if (err.code === 3) return 'Finding your location took too long. Try again.';
+    return 'Your location could not be found.';
   }
 
   function saveLast(pos) {
-    try {
+    BeSafe.util.safe(function () {
       BeSafe.storage.set(LAST_KEY, pos);
-    } catch (e) {
-      /* Not critical: the last position is only a fallback. */
-    }
+    });
   }
 
   function getLast() {
-    try {
+    return BeSafe.util.safe(function () {
       var pos = BeSafe.storage.get(LAST_KEY, null);
-      if (pos && typeof pos.lat === 'number' && typeof pos.lng === 'number') return pos;
-      return null;
-    } catch (e) {
-      return null;
-    }
+      return pos && typeof pos.lat === 'number' && typeof pos.lng === 'number' ? pos : null;
+    }, null);
   }
 
   function getCurrent(timeoutMs) {
     return new Promise(function (resolve, reject) {
+      if (!isSupported()) {
+        reject(new Error('This device does not support location.'));
+        return;
+      }
       try {
-        if (!isSupported()) {
-          reject(new Error('This device does not support location.'));
-          return;
-        }
         navigator.geolocation.getCurrentPosition(
           function (p) {
             try {
@@ -88,22 +74,19 @@
     });
   }
 
-  /* Current position, or the last known one (marked stale) if that fails. */
   async function getBest(timeoutMs) {
     try {
       return await getCurrent(timeoutMs);
     } catch (e) {
       var last = getLast();
-      if (last) {
-        return Object.assign({}, last, { stale: true });
-      }
+      if (last) return Object.assign({}, last, { stale: true });
       throw e;
     }
   }
 
   function watch(onPos, onError) {
-    try {
-      if (!isSupported()) return null;
+    if (!isSupported()) return null;
+    return BeSafe.util.safe(function () {
       return navigator.geolocation.watchPosition(
         function (p) {
           try {
@@ -119,40 +102,33 @@
         },
         { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 }
       );
-    } catch (e) {
+    }, null, function () {
       if (onError) onError(new Error('Location tracking could not start.'));
-      return null;
-    }
+    });
   }
 
   function clearWatch(id) {
-    try {
+    BeSafe.util.safe(function () {
       if (id !== null && id !== undefined && isSupported()) {
         navigator.geolocation.clearWatch(id);
       }
-    } catch (e) {
-      BeSafe.util.notify('Location tracking could not be stopped.', 'error');
-    }
+    }, undefined, 'Location tracking could not be stopped.');
   }
 
   function mapsLink(pos) {
-    try {
+    return BeSafe.util.safe(function () {
       if (!pos) return '';
       return 'https://www.google.com/maps?q=' + pos.lat.toFixed(6) + ',' + pos.lng.toFixed(6);
-    } catch (e) {
-      return '';
-    }
+    }, '');
   }
 
   function describe(pos) {
-    try {
+    return BeSafe.util.safe(function () {
       if (!pos) return 'Not set';
       var text = pos.lat.toFixed(5) + ', ' + pos.lng.toFixed(5);
       if (pos.accuracy) text += ' (within ' + pos.accuracy + ' m)';
       return text;
-    } catch (e) {
-      return 'Unknown';
-    }
+    }, 'Unknown');
   }
 
   BeSafe.loc = {

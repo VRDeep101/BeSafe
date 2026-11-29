@@ -1,7 +1,7 @@
 /*
  * BeSafe - mail.js
  * Sends emails through the EmailJS browser SDK v4.
- * Email stays off until config.js has real values (not starting with "YOUR_").
+ * Stays disabled until config.js replaces the "YOUR_" placeholder keys.
  */
 (function () {
   'use strict';
@@ -10,62 +10,40 @@
   var ready = false;
 
   function isPlaceholder(value) {
-    try {
-      return typeof value !== 'string' || value.trim() === '' || value.indexOf('YOUR_') === 0;
-    } catch (e) {
-      return true;
-    }
+    return typeof value !== 'string' || value.trim() === '' || value.indexOf('YOUR_') === 0;
   }
 
   function hasKeys() {
-    try {
+    return BeSafe.util.safe(function () {
       var c = BeSafe.util.config();
       return !isPlaceholder(c.EMAILJS_PUBLIC_KEY) &&
         !isPlaceholder(c.EMAILJS_SERVICE_ID) &&
         !isPlaceholder(c.EMAILJS_TEMPLATE_ID);
-    } catch (e) {
-      return false;
-    }
+    }, false);
   }
 
   function sdkLoaded() {
-    try {
-      return typeof window.emailjs !== 'undefined' && typeof window.emailjs.send === 'function';
-    } catch (e) {
-      return false;
-    }
+    return typeof window.emailjs !== 'undefined' && typeof window.emailjs.send === 'function';
   }
 
   function isConfigured() {
-    try {
-      return hasKeys() && sdkLoaded();
-    } catch (e) {
-      return false;
-    }
+    return hasKeys() && sdkLoaded();
   }
 
-  /* Returns a short reason when email cannot be used, or an empty string. */
   function unavailableReason() {
-    try {
-      if (!hasKeys()) return 'Email is not set up. Add EmailJS keys in js/config.js.';
-      if (!sdkLoaded()) return 'Email service did not load. Check your internet connection.';
-      return '';
-    } catch (e) {
-      return 'Email is not available.';
-    }
+    if (!hasKeys()) return 'Email is not set up. Add EmailJS keys in js/config.js.';
+    if (!sdkLoaded()) return 'Email service did not load. Check your internet connection.';
+    return '';
   }
 
   function init() {
-    try {
+    return BeSafe.util.safe(function () {
       if (ready) return true;
       if (!isConfigured()) return false;
       window.emailjs.init({ publicKey: BeSafe.util.config().EMAILJS_PUBLIC_KEY });
       ready = true;
       return true;
-    } catch (e) {
-      BeSafe.util.notify('Email service could not start. Alerts will use SMS only.', 'error');
-      return false;
-    }
+    }, false, 'Email service could not start. Alerts will use SMS only.');
   }
 
   function sendOne(contact, payload) {
@@ -85,10 +63,6 @@
     }
   }
 
-  /*
-   * Sends one email per contact that has an email address, one after another.
-   * Resolves with { sent, failed, skipped, disabled, reason }. Never rejects.
-   */
   async function sendToContacts(contacts, payload) {
     var result = { sent: 0, failed: 0, skipped: 0, disabled: false, reason: '' };
     try {
@@ -122,18 +96,15 @@
     }
   }
 
-  /* Human-readable summary of a sendToContacts result. */
   function describeResult(result) {
-    try {
+    return BeSafe.util.safe(function () {
       if (result.disabled) return result.reason;
       var total = result.sent + result.failed;
       if (total === 0) return 'No contacts have an email address.';
       var text = 'Email sent to ' + result.sent + ' of ' + total + (total === 1 ? ' contact.' : ' contacts.');
       if (result.failed > 0) text += ' ' + result.failed + ' failed.';
       return text;
-    } catch (e) {
-      return 'Email status unknown.';
-    }
+    }, 'Email status unknown.');
   }
 
   BeSafe.mail = {

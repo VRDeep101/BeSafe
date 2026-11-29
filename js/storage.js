@@ -1,7 +1,7 @@
 /*
  * BeSafe - storage.js
- * localStorage wrapper plus small shared helpers (status messages, formatting).
- * Loaded first after the config files.
+ * localStorage wrapper with in-memory fallback and shared helpers.
+ * Loaded first after config files so BeSafe.util.safe is available to all modules.
  */
 (function () {
   'use strict';
@@ -9,116 +9,83 @@
   var BeSafe = (window.BeSafe = window.BeSafe || {});
   var PREFIX = 'besafe_';
   var memory = {};
-  var persistent = checkStorage();
   var statusTimer = null;
 
-  function checkStorage() {
+  function safe(fn, fallback, onError) {
     try {
-      var testKey = PREFIX + 'test';
-      window.localStorage.setItem(testKey, '1');
-      window.localStorage.removeItem(testKey);
-      return true;
+      return fn();
     } catch (e) {
-      return false;
-    }
-  }
-
-  function get(key, fallback) {
-    try {
-      var raw = persistent ? window.localStorage.getItem(PREFIX + key) : memory[key];
-      if (raw === null || raw === undefined) {
-        return fallback;
-      }
-      return JSON.parse(raw);
-    } catch (e) {
-      notify('Saved data for "' + key + '" could not be read. Default values are used instead.', 'error');
+      if (typeof onError === 'function') onError(e);
+      else if (onError) notify(onError, 'error');
       return fallback;
     }
   }
 
+  var persistent = safe(function () {
+    var testKey = PREFIX + 'test';
+    window.localStorage.setItem(testKey, '1');
+    window.localStorage.removeItem(testKey);
+    return true;
+  }, false);
+
+  function get(key, fallback) {
+    return safe(function () {
+      var raw = persistent ? window.localStorage.getItem(PREFIX + key) : memory[key];
+      return raw === null || raw === undefined ? fallback : JSON.parse(raw);
+    }, fallback, 'Saved data for "' + key + '" could not be read. Default values are used instead.');
+  }
+
   function set(key, value) {
-    try {
+    return safe(function () {
       var raw = JSON.stringify(value);
-      if (persistent) {
-        window.localStorage.setItem(PREFIX + key, raw);
-      } else {
-        memory[key] = raw;
-      }
+      if (persistent) window.localStorage.setItem(PREFIX + key, raw);
+      else memory[key] = raw;
       return true;
-    } catch (e) {
-      notify('Your data could not be saved. Browser storage may be full or blocked.', 'error');
-      return false;
-    }
+    }, false, 'Your data could not be saved. Browser storage may be full or blocked.');
   }
 
   function remove(key) {
-    try {
-      if (persistent) {
-        window.localStorage.removeItem(PREFIX + key);
-      } else {
-        delete memory[key];
-      }
+    return safe(function () {
+      if (persistent) window.localStorage.removeItem(PREFIX + key);
+      else delete memory[key];
       return true;
-    } catch (e) {
-      notify('Saved data for "' + key + '" could not be removed.', 'error');
-      return false;
-    }
+    }, false, 'Saved data for "' + key + '" could not be removed.');
   }
 
   function isPersistent() {
-    try {
-      return persistent;
-    } catch (e) {
-      return false;
-    }
+    return persistent;
   }
 
-  /* ---------- Shared helpers ---------- */
-
   function byId(id) {
-    try {
-      return document.getElementById(id);
-    } catch (e) {
-      return null;
-    }
+    return safe(function () { return document.getElementById(id); }, null);
   }
 
   function uid() {
-    try {
+    return safe(function () {
       return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    } catch (e) {
-      return String(Date.now());
-    }
+    }, String(Date.now()));
   }
 
   function pad(n) {
-    try {
-      return n < 10 ? '0' + n : String(n);
-    } catch (e) {
-      return String(n);
-    }
+    return n < 10 ? '0' + n : String(n);
   }
 
   function formatTime(ts) {
-    try {
+    return safe(function () {
       var d = new Date(ts);
       return pad(d.getHours()) + ':' + pad(d.getMinutes());
-    } catch (e) {
-      return '';
-    }
+    }, '');
   }
 
   function formatDateTime(ts) {
-    try {
+    return safe(function () {
       var d = new Date(ts);
       return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + formatTime(ts);
-    } catch (e) {
-      return '';
-    }
+    }, '');
   }
 
   function formatAge(ts) {
-    try {
+    return safe(function () {
       var diff = Math.max(0, Date.now() - ts);
       var min = Math.floor(diff / 60000);
       if (min < 1) return 'Just now';
@@ -127,28 +94,19 @@
       if (hours < 24) return hours + (hours === 1 ? ' hour ago' : ' hours ago');
       var days = Math.floor(hours / 24);
       return days + (days === 1 ? ' day ago' : ' days ago');
-    } catch (e) {
-      return '';
-    }
+    }, '');
   }
 
   function formatDuration(ms) {
-    try {
+    return safe(function () {
       var totalSec = Math.max(0, Math.ceil(ms / 1000));
       var h = Math.floor(totalSec / 3600);
       var m = Math.floor((totalSec % 3600) / 60);
       var s = totalSec % 60;
-      if (h > 0) return h + ' h ' + pad(m) + ' min';
-      return m + ' min ' + pad(s) + ' s';
-    } catch (e) {
-      return '';
-    }
+      return h > 0 ? h + ' h ' + pad(m) + ' min' : m + ' min ' + pad(s) + ' s';
+    }, '');
   }
 
-  /*
-   * Shows a short message in the status bar under the header.
-   * type: "info" | "success" | "error"
-   */
   function notify(message, type) {
     try {
       var el = document.getElementById('status');
@@ -161,25 +119,19 @@
       if (statusTimer) window.clearTimeout(statusTimer);
       statusTimer = window.setTimeout(hideStatus, kind === 'error' ? 8000 : 5000);
     } catch (e) {
-      /* The status bar itself failed. Nothing else can be shown safely. */
+      /* Status banner unavailable; avoid recursive error notification. */
     }
   }
 
   function hideStatus() {
-    try {
+    safe(function () {
       var el = document.getElementById('status');
       if (el) el.hidden = true;
-    } catch (e) {
-      /* Ignore: hiding a message is not critical. */
-    }
+    });
   }
 
   function config() {
-    try {
-      return window.BESAFE_CONFIG || {};
-    } catch (e) {
-      return {};
-    }
+    return window.BESAFE_CONFIG || {};
   }
 
   BeSafe.storage = {
@@ -190,6 +142,7 @@
   };
 
   BeSafe.util = {
+    safe: safe,
     byId: byId,
     uid: uid,
     formatTime: formatTime,

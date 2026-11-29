@@ -1,7 +1,6 @@
 /*
  * BeSafe - reports.js
- * Community reports of unsafe spots. Saved in localStorage on this device,
- * removed automatically after 7 days. Demo reports come from seed.js.
+ * Community reports of unsafe spots stored in localStorage with 7-day expiry.
  */
 (function () {
   'use strict';
@@ -19,58 +18,43 @@
   };
   var picked = null;
 
-  /* ---------- Data ---------- */
-
   function isValidReport(r) {
-    try {
-      return r && typeof r.id === 'string' && TYPES[r.type] &&
-        typeof r.lat === 'number' && typeof r.lng === 'number' &&
-        typeof r.createdAt === 'number';
-    } catch (e) {
-      return false;
-    }
+    return Boolean(r && typeof r.id === 'string' && TYPES[r.type] &&
+      typeof r.lat === 'number' && typeof r.lng === 'number' &&
+      typeof r.createdAt === 'number');
   }
 
-  /* User reports that are less than 7 days old. Expired ones are deleted. */
   function list() {
-    try {
+    return BeSafe.util.safe(function () {
       var stored = BeSafe.storage.get(KEY, []);
       if (!Array.isArray(stored)) stored = [];
       var cutoff = Date.now() - TTL_MS;
       var active = stored.filter(function (r) { return isValidReport(r) && r.createdAt > cutoff; });
       if (active.length !== stored.length) BeSafe.storage.set(KEY, active);
       return active;
-    } catch (e) {
-      BeSafe.util.notify('Reports could not be loaded.', 'error');
-      return [];
-    }
+    }, [], 'Reports could not be loaded.');
   }
 
   function showDemo() {
-    try {
+    return BeSafe.util.safe(function () {
       var saved = BeSafe.storage.get(DEMO_KEY, null);
       if (typeof saved === 'boolean') return saved;
       return BeSafe.util.config().SHOW_DEMO_REPORTS !== false;
-    } catch (e) {
-      return true;
-    }
+    }, true);
   }
 
   function all() {
-    try {
+    return BeSafe.util.safe(function () {
       var items = list();
       if (showDemo() && BeSafe.seed) {
         items = items.concat(BeSafe.seed.getDemoReports(BeSafe.util.config().MAP_CENTER));
       }
       return items.sort(function (a, b) { return b.createdAt - a.createdAt; });
-    } catch (e) {
-      BeSafe.util.notify('Reports could not be loaded.', 'error');
-      return [];
-    }
+    }, [], 'Reports could not be loaded.');
   }
 
   function validate(data) {
-    try {
+    return BeSafe.util.safe(function () {
       var errors = {};
       if (!data.type || !TYPES[data.type]) errors.type = 'Choose a report type.';
       if (!data.pos || typeof data.pos.lat !== 'number' || typeof data.pos.lng !== 'number') {
@@ -78,13 +62,11 @@
       }
       if (data.note && data.note.length > NOTE_MAX) errors.note = 'Keep the note under ' + NOTE_MAX + ' characters.';
       return { ok: Object.keys(errors).length === 0, errors: errors };
-    } catch (e) {
-      return { ok: false, errors: { type: 'The report could not be checked. Try again.' } };
-    }
+    }, { ok: false, errors: { type: 'The report could not be checked. Try again.' } });
   }
 
   function add(data) {
-    try {
+    return BeSafe.util.safe(function () {
       var v = validate(data);
       if (!v.ok) return v;
       var items = list();
@@ -98,25 +80,19 @@
       });
       if (!BeSafe.storage.set(KEY, items)) return { ok: false, errors: { type: 'The report could not be saved.' } };
       return { ok: true };
-    } catch (e) {
-      return { ok: false, errors: { type: 'The report could not be saved.' } };
-    }
+    }, { ok: false, errors: { type: 'The report could not be saved.' } });
   }
 
   function remove(id) {
-    try {
+    BeSafe.util.safe(function () {
       BeSafe.storage.set(KEY, list().filter(function (r) { return r.id !== id; }));
       BeSafe.util.notify('Report removed.', 'success');
       refresh();
-    } catch (e) {
-      BeSafe.util.notify('The report could not be removed.', 'error');
-    }
+    }, undefined, 'The report could not be removed.');
   }
 
-  /* ---------- UI ---------- */
-
   function setError(field, message) {
-    try {
+    BeSafe.util.safe(function () {
       var err = BeSafe.util.byId('err-report-' + field);
       if (!err) return;
       err.textContent = message || '';
@@ -127,21 +103,17 @@
         if (message) input.setAttribute('aria-invalid', 'true');
         else input.removeAttribute('aria-invalid');
       }
-    } catch (e) {
-      /* Field errors are a hint only. */
-    }
+    });
   }
 
   function showErrors(errors) {
-    try {
+    BeSafe.util.safe(function () {
       ['type', 'loc', 'note'].forEach(function (f) { setError(f, errors[f]); });
-    } catch (e) {
-      BeSafe.util.notify('Please check the report details.', 'error');
-    }
+    }, undefined, 'Please check the report details.');
   }
 
   function setPicked(pos) {
-    try {
+    BeSafe.util.safe(function () {
       picked = pos;
       BeSafe.util.byId('report-loc-text').textContent = pos ? BeSafe.loc.describe(pos) : 'Not set';
       if (pos) {
@@ -150,9 +122,7 @@
       } else {
         BeSafe.map.clearPicked();
       }
-    } catch (e) {
-      BeSafe.util.notify('The report location could not be set.', 'error');
-    }
+    }, undefined, 'The report location could not be set.');
   }
 
   async function useMyLocation() {
@@ -172,7 +142,7 @@
   }
 
   function togglePick() {
-    try {
+    BeSafe.util.safe(function () {
       var btn = BeSafe.util.byId('report-pick');
       if (!BeSafe.map.isReady()) {
         BeSafe.util.notify('The map is not available. Use "Use my location" instead.', 'error');
@@ -190,31 +160,25 @@
       var mapEl = BeSafe.util.byId('map');
       if (mapEl && mapEl.scrollIntoView) mapEl.scrollIntoView({ block: 'center' });
       BeSafe.map.setPickMode(true, function (pos) {
-        try {
+        BeSafe.util.safe(function () {
           setPicked(pos);
           btn.textContent = 'Pick on map';
           btn.setAttribute('aria-pressed', 'false');
           BeSafe.util.notify('Location set.', 'success');
-        } catch (err) {
-          BeSafe.util.notify('The report location could not be set.', 'error');
-        }
+        }, undefined, 'The report location could not be set.');
       });
-    } catch (e) {
-      BeSafe.util.notify('Map picking could not start.', 'error');
-    }
+    }, undefined, 'Map picking could not start.');
   }
 
   function updateCounter() {
-    try {
+    BeSafe.util.safe(function () {
       var note = BeSafe.util.byId('report-note');
       BeSafe.util.byId('report-note-count').textContent = note.value.length + ' / ' + NOTE_MAX;
-    } catch (e) {
-      /* Counter is cosmetic. */
-    }
+    });
   }
 
   function resetForm() {
-    try {
+    BeSafe.util.safe(function () {
       BeSafe.util.byId('report-form').reset();
       setPicked(null);
       showErrors({});
@@ -223,20 +187,17 @@
       pick.textContent = 'Pick on map';
       pick.setAttribute('aria-pressed', 'false');
       BeSafe.map.setPickMode(false);
-    } catch (e) {
-      BeSafe.util.notify('The report form could not be reset.', 'error');
-    }
+    }, undefined, 'The report form could not be reset.');
   }
 
   function onSubmit(event) {
-    try {
+    BeSafe.util.safe(function () {
       event.preventDefault();
-      var data = {
+      var result = add({
         type: BeSafe.util.byId('report-type').value,
         note: BeSafe.util.byId('report-note').value,
         pos: picked
-      };
-      var result = add(data);
+      });
       if (!result.ok) {
         showErrors(result.errors);
         return;
@@ -244,13 +205,65 @@
       resetForm();
       refresh();
       BeSafe.util.notify('Report saved. It will be removed after 7 days.', 'success');
-    } catch (e) {
-      BeSafe.util.notify('The report could not be saved. Try again.', 'error');
+    }, undefined, 'The report could not be saved. Try again.');
+  }
+
+  function buildReportBody(r, info) {
+    var body = document.createElement('div');
+    body.className = 'report-body';
+
+    var title = document.createElement('p');
+    title.className = 'report-title';
+    title.textContent = info.label;
+    if (r.demo) {
+      var badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = r.label || 'DEMO';
+      title.appendChild(document.createTextNode(' '));
+      title.appendChild(badge);
     }
+    body.appendChild(title);
+
+    if (r.note) {
+      var note = document.createElement('p');
+      note.className = 'report-note';
+      note.textContent = r.note;
+      body.appendChild(note);
+    }
+
+    var meta = document.createElement('p');
+    meta.className = 'report-meta';
+    meta.textContent = BeSafe.util.formatAge(r.createdAt);
+    body.appendChild(meta);
+    return body;
+  }
+
+  function buildReportActions(r, info) {
+    var actions = document.createElement('div');
+    actions.className = 'report-actions';
+
+    var show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'btn btn--secondary';
+    show.textContent = 'Show';
+    show.setAttribute('aria-label', 'Show ' + info.label + ' report on map');
+    show.addEventListener('click', function () { showOnMap(r); });
+    actions.appendChild(show);
+
+    if (!r.demo) {
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn btn--secondary';
+      del.textContent = 'Remove';
+      del.setAttribute('aria-label', 'Remove ' + info.label + ' report');
+      del.addEventListener('click', function () { remove(r.id); });
+      actions.appendChild(del);
+    }
+    return actions;
   }
 
   function buildItem(r) {
-    try {
+    return BeSafe.util.safe(function () {
       var info = TYPES[r.type] || TYPES.other;
       var li = document.createElement('li');
       li.className = 'report-item';
@@ -260,62 +273,19 @@
       dot.style.backgroundColor = info.color;
       dot.setAttribute('aria-hidden', 'true');
 
-      var body = document.createElement('div');
-      body.className = 'report-body';
-      var title = document.createElement('p');
-      title.className = 'report-title';
-      title.textContent = info.label;
-      if (r.demo) {
-        var badge = document.createElement('span');
-        badge.className = 'badge';
-        badge.textContent = r.label || 'DEMO';
-        title.appendChild(document.createTextNode(' '));
-        title.appendChild(badge);
-      }
-      body.appendChild(title);
-      if (r.note) {
-        var note = document.createElement('p');
-        note.className = 'report-note';
-        note.textContent = r.note;
-        body.appendChild(note);
-      }
-      var meta = document.createElement('p');
-      meta.className = 'report-meta';
-      meta.textContent = BeSafe.util.formatAge(r.createdAt);
-      body.appendChild(meta);
-
-      var actions = document.createElement('div');
-      actions.className = 'report-actions';
-      var show = document.createElement('button');
-      show.type = 'button';
-      show.className = 'btn btn--secondary';
-      show.textContent = 'Show';
-      show.setAttribute('aria-label', 'Show ' + info.label + ' report on map');
-      show.addEventListener('click', function () { showOnMap(r); });
-      actions.appendChild(show);
-      if (!r.demo) {
-        var del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'btn btn--secondary';
-        del.textContent = 'Remove';
-        del.setAttribute('aria-label', 'Remove ' + info.label + ' report');
-        del.addEventListener('click', function () { remove(r.id); });
-        actions.appendChild(del);
-      }
-
       li.appendChild(dot);
-      li.appendChild(body);
-      li.appendChild(actions);
+      li.appendChild(buildReportBody(r, info));
+      li.appendChild(buildReportActions(r, info));
       return li;
-    } catch (e) {
+    }, (function () {
       var fallback = document.createElement('li');
       fallback.textContent = 'This report could not be shown.';
       return fallback;
-    }
+    })());
   }
 
   function showOnMap(r) {
-    try {
+    BeSafe.util.safe(function () {
       if (!BeSafe.map.isReady()) {
         BeSafe.util.notify('The map is not available right now.', 'error');
         return;
@@ -323,13 +293,11 @@
       var mapEl = BeSafe.util.byId('map');
       if (mapEl && mapEl.scrollIntoView) mapEl.scrollIntoView({ block: 'center' });
       BeSafe.map.focusOn(r.lat, r.lng);
-    } catch (e) {
-      BeSafe.util.notify('That report could not be shown on the map.', 'error');
-    }
+    }, undefined, 'That report could not be shown on the map.');
   }
 
   function refresh() {
-    try {
+    BeSafe.util.safe(function () {
       var items = all();
       var ul = BeSafe.util.byId('report-list');
       ul.textContent = '';
@@ -337,18 +305,14 @@
       BeSafe.util.byId('report-empty').hidden = items.length > 0;
       BeSafe.util.byId('report-count').textContent = String(items.length);
       BeSafe.map.renderReports(items, TYPES, remove);
-    } catch (e) {
-      BeSafe.util.notify('Reports could not be shown.', 'error');
-    }
+    }, undefined, 'Reports could not be shown.');
   }
 
   function onDemoToggle(event) {
-    try {
+    BeSafe.util.safe(function () {
       BeSafe.storage.set(DEMO_KEY, Boolean(event.target.checked));
       refresh();
-    } catch (e) {
-      BeSafe.util.notify('The demo setting could not be changed.', 'error');
-    }
+    }, undefined, 'The demo setting could not be changed.');
   }
 
   async function locateMe() {
@@ -365,7 +329,7 @@
   }
 
   function init() {
-    try {
+    BeSafe.util.safe(function () {
       BeSafe.util.byId('report-form').addEventListener('submit', onSubmit);
       BeSafe.util.byId('report-use-loc').addEventListener('click', useMyLocation);
       BeSafe.util.byId('report-pick').addEventListener('click', togglePick);
@@ -376,9 +340,7 @@
       demo.addEventListener('change', onDemoToggle);
       updateCounter();
       refresh();
-    } catch (e) {
-      BeSafe.util.notify('The reports screen could not start.', 'error');
-    }
+    }, undefined, 'The reports screen could not start.');
   }
 
   BeSafe.reports = {
