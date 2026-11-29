@@ -238,7 +238,7 @@
         initialized = true;
       }
       updateSettingsStatus();
-      return askLocation({ track: Boolean(isTrack) });
+      return askLocation({ track: Boolean(isTrack), force: Boolean(isTrack) });
     } catch (e) {
       updateSettingsStatus('Location is off. SOS will send without location.');
       return Promise.resolve(null);
