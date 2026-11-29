@@ -59,11 +59,12 @@
     try {
       var code = error && error.code;
       if (code === 'auth/invalid-email') return 'Enter a valid email address.';
-      if (code === 'auth/weak-password') return 'Use a password with at least 6 characters.';
-      if (code === 'auth/email-already-in-use') return 'An account already uses this email.';
+      if (code === 'auth/weak-password') return 'Password should be at least 6 characters.';
+      if (code === 'auth/email-already-in-use') return 'Email already in use.';
       if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' ||
-          code === 'auth/user-not-found') return 'The email or password is not correct.';
+          code === 'auth/user-not-found') return 'Email or password is incorrect.';
       if (code === 'auth/network-request-failed') return 'Sign-in could not connect. Check your internet connection.';
+      if (error && typeof error.message === 'string' && error.message) return error.message;
       return action + ' could not be completed. Check the email and password, then try again.';
     } catch (e) {
       return 'Sign-in could not be completed.';
@@ -81,15 +82,31 @@
     }
   }
 
+  function validatedCredentials(email, password) {
+    try {
+      var values = credentials(email, password);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(values.email)) {
+        throw new Error('Enter a valid email address.');
+      }
+      if (values.password.length < 6) {
+        throw new Error('Password should be at least 6 characters.');
+      }
+      return values;
+    } catch (e) {
+      throw e;
+    }
+  }
+
   async function signIn(email, password) {
     try {
       if (!auth && !init()) throw new Error('Sign-in is not configured.');
-      var values = credentials(email, password);
-      if (!values.email || !values.password) throw new Error('Enter your email and password.');
+      var values = validatedCredentials(email, password);
       setStatus('');
-      return await auth.signInWithEmailAndPassword(values.email, values.password);
+      return await window.firebase.auth().signInWithEmailAndPassword(values.email, values.password);
     } catch (e) {
-      var message = e.message === 'Sign-in is not configured.'
+      var message = e.message === 'Sign-in is not configured.' ||
+        e.message === 'Enter a valid email address.' ||
+        e.message === 'Password should be at least 6 characters.'
         ? e.message
         : errorMessage(e, 'Sign-in');
       setStatus(message);
@@ -100,15 +117,13 @@
   async function signUp(email, password) {
     try {
       if (!auth && !init()) throw new Error('Sign-in is not configured.');
-      var values = credentials(email, password);
-      if (!values.email || !values.password) throw new Error('Enter your email and password.');
-      if (values.password.length < 6) throw new Error('Use a password with at least 6 characters.');
+      var values = validatedCredentials(email, password);
       setStatus('');
-      return await auth.createUserWithEmailAndPassword(values.email, values.password);
+      return await window.firebase.auth().createUserWithEmailAndPassword(values.email, values.password);
     } catch (e) {
       var message = e.message === 'Sign-in is not configured.' ||
-        e.message === 'Enter your email and password.' ||
-        e.message === 'Use a password with at least 6 characters.'
+        e.message === 'Enter a valid email address.' ||
+        e.message === 'Password should be at least 6 characters.'
         ? e.message
         : errorMessage(e, 'Account creation');
       setStatus(message);
@@ -119,7 +134,7 @@
   async function signOut() {
     try {
       if (!auth && !init()) throw new Error('Sign-in is not configured.');
-      await auth.signOut();
+      await window.firebase.auth().signOut();
       setStatus('You are signed out. Guest access remains available.');
     } catch (e) {
       var message = e.message === 'Sign-in is not configured.'
@@ -157,17 +172,20 @@
   function bindButtons() {
     try {
       if (listenersBound) return;
-      var signInButton = document.getElementById('btn-signin');
       var signUpButton = document.getElementById('btn-signup');
       var signOutButton = document.getElementById('btn-signout');
       var form = document.getElementById('auth-form');
-      if (form) form.addEventListener('submit', function (event) {
-        event.preventDefault();
-        signIn().catch(function () {});
-      });
-      if (signInButton) signInButton.addEventListener('click', function () {
-        signIn().catch(function () {});
-      });
+      if (form) {
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          signIn().catch(function () {});
+        });
+      } else {
+        var signInButton = document.getElementById('btn-signin');
+        if (signInButton) signInButton.addEventListener('click', function () {
+          signIn().catch(function () {});
+        });
+      }
       if (signUpButton) signUpButton.addEventListener('click', function () {
         signUp().catch(function () {});
       });

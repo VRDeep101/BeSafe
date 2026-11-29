@@ -105,6 +105,7 @@
         var showPanel = panel.hidden;
         panel.hidden = !showPanel;
         button.setAttribute('aria-expanded', String(showPanel));
+        if (showPanel && panel.scrollIntoView) panel.scrollIntoView({ block: 'start' });
       });
     } catch (e) {
       BeSafe.util.notify('The profile panel could not be opened.', 'error');
