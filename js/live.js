@@ -55,13 +55,21 @@
       try {
         var persistence = firestore.enablePersistence({ synchronizeTabs: true });
         if (persistence && typeof persistence.catch === 'function') {
-          persistence.catch(function () {});
+          persistence.catch(function () {
+            if (window.BeSafe && window.BeSafe.util) {
+              window.BeSafe.util.notify('Firestore offline storage could not be enabled.', 'error');
+            }
+          });
         }
       } catch (e) {
-        persistenceStarted = true;
+        if (window.BeSafe && window.BeSafe.util) {
+          window.BeSafe.util.notify('Firestore offline storage could not be enabled.', 'error');
+        }
       }
     } catch (e) {
-      persistenceStarted = true;
+      if (window.BeSafe && window.BeSafe.util) {
+        window.BeSafe.util.notify('Firestore offline storage could not be enabled.', 'error');
+      }
     }
   }
 

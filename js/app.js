@@ -337,6 +337,10 @@
       setRouteLink(viewer, trackedPosition);
       if (!force && Date.now() - lastRouteAt < 30000) return;
       if (routePending) return;
+      if (!navigator.onLine) {
+        showStraightLineFallback(viewer, trackedPosition);
+        return;
+      }
       if (!window.Route || typeof window.Route.fetch !== 'function') {
         showStraightLineFallback(viewer, trackedPosition);
         return;
@@ -364,6 +368,7 @@
         }
       }).finally(function () {
         routePending = false;
+        if (requestId !== routeRequestId) updateTrackRoute(false);
       });
     } catch (e) {
       routePending = false;
@@ -373,7 +378,7 @@
 
   function startRouteRefresh() {
     try {
-      if (routeRefreshTimer) window.clearInterval(routeRefreshTimer);
+      if (routeRefreshTimer) return;
       routeRefreshTimer = window.setInterval(function () {
         try {
           updateTrackRoute(false);
@@ -394,7 +399,7 @@
       }
       var lastKnown = document.getElementById('offline-last-location');
       if (lastKnown) lastKnown.hidden = true;
-      updateTrackRoute(true);
+      updateTrackRoute(false);
     } catch (e) {
       BeSafe.util.notify('Your location could not be shown on the map.', 'error');
     }
@@ -402,10 +407,17 @@
 
   function onTrackedPosition(position) {
     try {
+      var previous = trackedPosition;
       trackedPosition = position && position.active ? position : null;
+      if (previous && trackedPosition &&
+          (previous.lat !== trackedPosition.lat || previous.lng !== trackedPosition.lng)) {
+        routeRequestId += 1;
+      }
       if (!trackedPosition) {
         routeRequestId += 1;
         routePending = false;
+        if (routeRefreshTimer) window.clearInterval(routeRefreshTimer);
+        routeRefreshTimer = null;
         setRouteMessage('Live tracking is off');
         var link = document.getElementById('track-viewer-link');
         if (link) link.hidden = true;

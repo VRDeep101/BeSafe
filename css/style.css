@@ -177,6 +177,14 @@ textarea {
   min-width: 64px;
 }
 
+.menu-toggle {
+  margin-left: auto;
+}
+
+.profile-toggle {
+  margin-left: 8px;
+}
+
 main {
   padding: 16px;
 }

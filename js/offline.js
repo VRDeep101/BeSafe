@@ -145,7 +145,7 @@
         var status = document.getElementById('sos-status');
         if (status) {
           status.textContent = 'Sent ' + sentCount + ' pending alert' +
-            (sentCount === 1 ? '.' : 's.');
+            (sentCount === 1 ? '' : 's');
         }
       } else if (remaining.length) {
         var alertStatus = document.getElementById('sos-status');

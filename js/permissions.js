@@ -201,7 +201,11 @@
       if (answer === 'denied' || (answer === 'not-now' && !settings.force)) {
         hideCard();
         updateSettingsStatus('Location is off. SOS will send without location.');
-        return Promise.resolve(readLastLocation());
+        var savedPosition = readLastLocation();
+        if (savedPosition && window.App && typeof window.App.onViewerLocation === 'function') {
+          window.App.onViewerLocation(savedPosition);
+        }
+        return Promise.resolve(savedPosition);
       }
 
       showCard(activeTrackMode);

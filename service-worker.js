@@ -80,7 +80,9 @@ async function removeOldCaches() {
   try {
     var keys = await caches.keys();
     await Promise.all(keys.map(function (key) {
-      if (key !== CACHE_VERSION && key !== TILE_CACHE) return caches.delete(key);
+      if (key.indexOf('besafe-') === 0 && key !== CACHE_VERSION && key !== TILE_CACHE) {
+        return caches.delete(key);
+      }
       return null;
     }));
     await self.clients.claim();
@@ -100,6 +102,10 @@ async function cacheFirst(request) {
   } catch (e) {
     var fallback = await caches.match(request, { ignoreSearch: true });
     if (fallback) return fallback;
+    if (request.mode === 'navigate') {
+      var shell = await caches.match('./index.html');
+      if (shell) return shell;
+    }
     return new Response('You are offline and this app file is not saved on this device.', {
       status: 503,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' }
